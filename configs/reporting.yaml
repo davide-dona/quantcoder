@@ -1,0 +1,13 @@
+defaults:
+  - quiet
+  - _self_
+
+run_id: ${now:%Y%m%d-%H%M%S}
+output_root: outputs
+seed: 0
+
+# The run id shared by the runs to compare.
+sweep: ???
+
+num_resamples: 10000
+confidence: 0.95

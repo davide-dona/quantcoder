@@ -1,0 +1,28 @@
+defaults:
+  - quiet
+  - model: ???
+  - _self_
+
+run_id: ${now:%Y%m%d-%H%M%S}
+output_root: outputs
+device: cuda
+torch_dtype: bfloat16
+
+# humaneval_plus or mbpp_plus.
+benchmark: ???
+
+# Path of a quantization run. Null generates with the unquantized model.
+quantization_run: null
+
+# Number of tasks to generate for, in benchmark order. Null uses all tasks.
+limit: null
+
+batch_size: 16
+max_new_tokens: 768
+
+# The EvalPlus chat protocol: the task goes in a user turn, and the assistant
+# turn is prefilled up to the opening of a Python code block.
+prompt:
+  instruction_prefix: "Please provide a self-contained Python script that solves the following problem in a markdown code block:"
+  response_prefix: "Below is a Python script with a self-contained function that solves the problem and passes corresponding tests:"
+  stop_strings: ["\nif __name__", "\ndef main(", "\nprint(", "\n```\n"]

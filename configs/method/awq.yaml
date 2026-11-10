@@ -1,0 +1,10 @@
+name: awq
+# AWQ only rescales channels. The quantization modifier after it rounds the weights.
+recipe:
+  - _target_: llmcompressor.modifiers.transform.AWQModifier
+    duo_scaling: true
+    n_grid: 20
+  - _target_: llmcompressor.modifiers.quantization.QuantizationModifier
+    targets: ${scheme.targets}
+    ignore: ${scheme.ignore}
+    config_groups: ${scheme.config_groups}

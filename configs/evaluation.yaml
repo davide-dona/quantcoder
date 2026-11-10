@@ -1,0 +1,13 @@
+defaults:
+  - quiet
+  - _self_
+
+run_id: ${now:%Y%m%d-%H%M%S}
+output_root: outputs
+
+inference_run: ???
+
+num_workers: 8
+# A test may take max(min_time_limit, gt_time_limit_factor * reference time) seconds.
+min_time_limit: 1.0
+gt_time_limit_factor: 4.0

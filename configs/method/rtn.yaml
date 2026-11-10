@@ -1,0 +1,6 @@
+name: rtn
+recipe:
+  - _target_: llmcompressor.modifiers.quantization.QuantizationModifier
+    targets: ${scheme.targets}
+    ignore: ${scheme.ignore}
+    config_groups: ${scheme.config_groups}
