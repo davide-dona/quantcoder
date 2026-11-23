@@ -13,4 +13,4 @@ Rules:
 - A new research question goes into `research_questions.md` with a hypothesis and the evidence that would answer it, before any code for it.
 - State what a paper shows only after reading it or its abstract. Never cite from memory.
 - The research documents describe the research, independent of the code: no file paths, config names, or stage names.
-- Results do not belong here. The reporting stage produces them under `outputs/reporting/`.
+- Results do not belong here.
