@@ -1,6 +1,6 @@
 # src
 
-The computations of every stage, in one package named `quantcoder`. `uv sync` links it into the environment, so imports read `from quantcoder.models import load_model` and edits take effect without reinstalling. Nothing here is runnable. The stage scripts in `scripts/` call it.
+The computations of every stage, in one package named `quantcoder`. Imports read `from quantcoder.models import load_model`. Nothing here is runnable. The stage scripts in `scripts/` call it.
 
 The package is flat, with one module per job:
 
@@ -23,7 +23,6 @@ The package is flat, with one module per job:
 - A function receives plain typed values and returns values. It never receives a config object, never prints, and writes only to a path it was handed.
 - Progress is reported through a callback argument, as in `generate_completions`.
 - Anything random takes its generator as an argument.
-- Do not add a function that only forwards a call to a library. The stage script makes that call itself.
 - Add a module only for a new job. A function that extends an existing job goes into that job's module.
 
 ## Per module

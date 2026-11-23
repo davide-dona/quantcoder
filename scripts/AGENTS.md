@@ -21,7 +21,6 @@ A stage script is started with `uv run python scripts/<stage>.py` from the repos
 
 ## Rules
 
-- Only a stage script reads the config, prints, and decides where files go.
 - A stage script calls llm-compressor, EvalPlus, Transformers, and Hydra directly where one call does the job. Logic that needs more than that goes into a function in `src/quantcoder/`.
 - A stage script never imports another script.
 - A later stage reads the identity of the run it consumes with `read_identity` and copies it into its own. It never rebuilds an identity by parsing a path.
