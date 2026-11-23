@@ -1,0 +1,3 @@
+- Are quantized coding models equivalent to their BF16 base on agentic/coding tasks, and at what bit width does that stop holding?
+- Under a fixed VRAM budget, does a larger quantized model beat a smaller model at higher precision?
+- Beyond accuracy, does quantization change the agentic workflow? (steps, tokens generated, loops (repeated actions), malformed tool calls, wall-clock time.
