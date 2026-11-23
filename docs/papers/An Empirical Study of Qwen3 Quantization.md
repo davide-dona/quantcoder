@@ -1,32 +1,35 @@
 ---
-status: unread
+status: read by Andrea
 source: https://arxiv.org/abs/2505.02214
 ---
 
 # An Empirical Study of Qwen3 Quantization
 
-Low-bit quantization is the usual way to run an open model on limited hardware, and its effect on Qwen3 had not been measured when the family was released.
+This study measures how well Qwen3 holds up under post-training quantization (PTQ), to find where compressing the model is safe and where it breaks.
 
-Zheng et al. quantize the Qwen3 models from 0.6B to 32B with five classic post-training methods, from 8 bits down to 1, under one shared protocol. This is the closest generic counterpart of this project's sweep: one Qwen family at several sizes, the same three weight-only methods (RTN, [[GPTQ - Accurate Post-Training Quantization for Generative Pre-trained Transformers|GPTQ]], [[AWQ - Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration|AWQ]]), the same bit widths and the same group size of 128. It has no code benchmark, no distance to the unquantized model, and no statistics, since every cell is a single run.
+The authors test five methods:
+- **Round-to-Nearest (RTN):** rounds each weight to the closest value on the low-bit grid, with no data and no error correction. It is the simplest baseline the other methods are compared against.
+- **[[GPTQ - Accurate Post-Training Quantization for Generative Pre-trained Transformers|GPTQ]]:** quantizes a layer one column at a time and adjusts the columns not yet quantized to cancel the error just made. A small calibration set tells it how much each error changes the layer's output.
+- **[[AWQ - Activation-aware Weight Quantization for On-Device LLM Compression and Acceleration|AWQ]]:** finds the few weights that matter most, judged by the size of the activations they multiply, and scales them up before rounding so they lose less precision. It uses calibration data only to measure those activations.
+- **SmoothQuant:** quantizes the activations as well as the weights, so the matrix products can run in low-bit integers. It moves the activation outliers, which make activations hard to quantize, into the weights through a per-channel scale.
+- **BiLLM:** binarizes the weights, keeping only a sign and a scale for most of them. It spends a few extra bits on the most important weights, so the average stays just above 1 bit.
 
-Qwen3 is lossless at 8 bits, loses measurably at 4 bits, and collapses at 3 bits and below, more steeply than LLaMA3 under the same setting.
+They evaluate the quantized models on language tasks: perplexity on WikiText2 and C4, six zero-shot commonsense reasoning tasks, and 5-shot MMLU.
 
-## Method
-The study covers the post-trained Qwen3 models (0.6B, 1.7B, 4B, 8B, 14B, 32B) and the base models up to 14B. The weight-only methods are RTN, GPTQ and AWQ, from 8 down to 2 bits. SmoothQuant quantizes weights and activations, and BiLLM binarizes the weights to about 1 bit. Each method runs from its original codebase. All methods share the same calibration data: 128 samples of 2048 tokens from C4, a generic web corpus. One set of tables quantizes per channel, the other per group of 128 weights. RTN appears only in the per-channel tables, and GPTQ is not run at 3 bits.
+## Experimental Settings
+They quantize the post-trained Qwen3 models (0.6B, 1.7B, 4B, 8B, 14B and 32B) and the pre-trained base models from 0.6B to 14B. Testing both shows whether post-training changes how well a model tolerates quantization, and the range of sizes shows how that tolerance grows with scale.
 
-Each model is scored by perplexity on WikiText2 and C4, by the mean accuracy of six zero-shot commonsense tasks, and by 5-shot MMLU. All of these score likelihoods of given text; none asks the model to generate.
+Each method runs from its authors' open-source code, so all methods work under the same conditions.
 
-## Results
-Four findings bear on this project, all from the per-group tables of the post-trained models:
+For a fair comparison, three things are the same for every method:
+- **Calibration data:** every method sees the same 128 samples of 2048 tokens from C4, a generic web corpus, so all of them have the same information to estimate their quantization parameters.
+- **Granularity:** weights that share a scale are rounded on the same grid, and one large weight makes the grid coarse for all of them. Per-channel runs share one scale across a whole row of the weight matrix. Per-group runs give every 128 weights their own scale, so a large weight only affects its own group.
+- **Weight-only setting:** for RTN, GPTQ, AWQ and BiLLM, only the weights are quantized and the activations stay in 16 bits.
 
-- **8 bits is free.** Qwen3-8B keeps MMLU at 74.7 with GPTQ and 74.5 with AWQ, and WikiText2 perplexity moves from 9.71 to 9.70 and 9.72.
-- **At 4 bits the small models pay most, and GPTQ beats AWQ.** MMLU drops from 60.0 to 55.7 (GPTQ) and 52.5 (AWQ) on the 1.7B model, from 74.7 to 73.4 and 69.3 on the 8B, and from 78.5 to 77.4 and 75.9 on the 14B. GPTQ is ahead of AWQ at every size.
-- **3 bits is close to collapse.** With AWQ, the only method run there, the 8B falls to 33.2 on MMLU and the 0.6B to 25.0, which is chance on four options.
-- **At 2 bits perplexity separates methods that accuracy cannot.** AWQ reaches perplexities around 10^7, while GPTQ keeps 52.1 on the 8B. Both sit at chance on MMLU.
+The bit widths actually run are:
+- RTN: 8, 4 and 2 bits, per-channel only.
+- GPTQ: 8, 4 and 2 bits, per-channel and per-group. It is not run at 3 bits.
+- AWQ: 8, 4, 3 and 2 bits, per-channel and per-group.
+- SmoothQuant: 8-bit weights with 8-bit activations, and 4-bit weights with 8-bit or 4-bit activations, per-channel only. Activations stay at 4 or 8 bits because lower widths usually degrade the model badly.
+- BiLLM: about 1.05 bits on average (1.04 to 1.07 depending on the model), per-group only.
 
-Qwen3 also degrades faster than LLaMA3: AWQ at 3 bits moves C4 perplexity from 9.2 to 11.6 on LLaMA3-8B but from 10.4 to 23.8 on Qwen3-8B-Base. The authors suggest that more thorough pre-training leaves less redundancy in the weights, which they do not test.
-
-## Limitations
-- **Single runs.** There are no seeds, intervals or tests, and a few cells look copied or swapped (the 4B GPTQ 8-bit per-channel row repeats the 1.7B row), so numbers should be checked before quoting.
-- **No generation.** Likelihood-scored tasks say nothing direct about writing correct code.
-- **Incomplete grid.** RTN is missing from the group-128 tables and GPTQ from 3 bits, so the method comparison at low bits is partial. Calibration uses generic text only.
