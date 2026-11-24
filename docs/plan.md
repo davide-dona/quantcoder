@@ -8,6 +8,12 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 - RQ2: Under a fixed VRAM budget, does a larger quantized model beat a smaller model at higher precision?
 - RQ3: Beyond accuracy, does quantization change the agentic workflow (steps, tokens generated, repeated actions, malformed tool calls, wall-clock time)?
 
+## Configuration
+
+- Every stage has its own Hydra config, so each run shows every parameter it used.
+- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, and the Hugging Face repo. A stage composes the groups it needs.
+- A variant's name is built from its parts (model, method, bit width, group size), as in `qwen3.5-9b-gptq-w4-g128`. The same name is its branch in the Hugging Face repo, so every stage rebuilds it the same way.
+
 ## Phase 1: Models
 
 - Qwen3.5 at 4B, 9B and 27B.
@@ -33,7 +39,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - One Hugging Face model repo holds every quantized variant, one branch per variant, for example `qwen3.5-9b-gptq-w4-g128`.
 - The BF16 baselines are not uploaded. They load from the official Qwen repos.
-- Each variant's config names its model and its branch.
+- A variant's branch is its name, built as in Configuration.
 - Uploads run from the machine that quantizes, never from a laptop.
 
 ## Phase 4: Serving
@@ -63,17 +69,16 @@ The benchmark tools already write everything we need. We only write the parsers 
 - SWE-agent: the trajectory file of each task, with every step, tool call and observation.
 - SWE-bench: the evaluation report of each task.
 - vLLM: the token counts of each request.
-- Every run also records its variant, the branch commit, the vLLM version, the sampling settings, the seed and the GPU.
+- Hydra saves the resolved config of every run next to its outputs. Each run also records what the config does not hold: the branch commit, the vLLM version and the GPU.
 
 ## Phase 7: Metrics
 
 - LiveCodeBench: pass@k is the main metric. Tokens generated, answer length and failure type (wrong answer, runtime error, time limit, syntax error) are secondary.
 - SWE-bench: resolved rate, steps, input and output tokens, malformed tool calls, repeated actions, exit status and wall-clock time.
-- Both benchmarks, against the model's own BF16 version:
-  - Flips: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
-  - KL divergence on the BF16 greedy outputs, with two options:
-    - (a) Feed the outputs to each variant's vLLM server and compare the top-20 next-token probabilities it returns. It is approximate and needs no extra code.
-    - (b) Compute the exact KL over the full vocabulary offline with HF transformers. It costs more code and GPU time.
+- Flips, on both benchmarks against the model's own BF16 version: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
+- KL divergence against the model's own BF16 version, on a fixed code text that is the same for every variant, computed exactly over the full vocabulary offline with HF transformers. Both models read the same text, as in the fixed-text setup of Dutta et al.
+  - The text is a set of held-out Magicoder OSS-Instruct samples, the same dataset as the calibration set, with none of the calibration samples in it.
+- Memory, for RQ2: the weight memory vLLM reports when it loads the variant, plus the KV cache needed at one fixed context length, computed from the model shape.
 
 ## Grid
 
@@ -86,7 +91,3 @@ The benchmark tools already write everything we need. We only write the parsers 
 | Qwen3.5-27B | 54 | 27 | 13.5 | 10.1 | 27 | 13.5 | 10.1 |
 
 Pairs for RQ2, close in size: 27B W4 (13.5) against 9B BF16 (18), 27B W3 (10.1) against 9B W8 (9), and 9B W4 (4.5) against 4B W8 (4).
-
-# Comments to add
-- Each stage of the pipeline should have an hydra configuration, ensuring full reproducibility and clearly showing each parameter used. Each model should have a clear name and identify the repository / beanch it is located in hf! Make sure to keep config modulars, to avoid duplicating concepts
-- Add metrics for RQ2 i.e. time-to-first-token, Peak RAM usage, and throughput (tokens/sec) for each model variant. 
