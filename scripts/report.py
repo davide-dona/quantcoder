@@ -6,9 +6,8 @@ import numpy as np
 import pandas as pd
 from omegaconf import MISSING
 
-from quantcoder.config import store_stage_schema
-from quantcoder.figures import plot_against_bits, plot_against_memory
-from quantcoder.tables import (
+from quantcoder.analysis.figures import plot_against_bits, plot_against_memory
+from quantcoder.analysis.tables import (
     exit_status_shares,
     fidelity_summary,
     flip_summary,
@@ -16,6 +15,7 @@ from quantcoder.tables import (
     rq2_pairs,
     swe_summary,
 )
+from quantcoder.config import store_stage_schema
 
 
 @dataclass

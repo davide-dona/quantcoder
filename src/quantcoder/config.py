@@ -6,7 +6,7 @@ from omegaconf import MISSING
 
 
 @dataclass
-class BaseModelConfig:
+class ModelConfig:
     name: str = MISSING
     hf_id: str = MISSING
     revision: str = MISSING
@@ -37,8 +37,8 @@ class QuantizationConfig:
 
 
 @dataclass
-class VariantConfig:
-    _target_: str = 'quantcoder.variants.Variant'
+class ModelVariantConfig:
+    _target_: str = 'quantcoder.model_variants.ModelVariant'
     base_model: str = MISSING
     quantization_method: str = MISSING
     bits: Optional[int] = None
@@ -58,13 +58,13 @@ class CalibrationDataConfig:
 
 
 @dataclass
-class VariantsRepoConfig:
+class HfRepoConfig:
     repo_id: str = MISSING
 
 
 @dataclass
 class VllmConfig:
-    _target_: str = 'quantcoder.serving.ServerSettings'
+    _target_: str = 'quantcoder.serving.vllm.ServerSettings'
     host: str = MISSING
     port: int = MISSING
     max_model_len: int = MISSING
@@ -93,7 +93,7 @@ class ServingConfig:
 
 
 @dataclass
-class LiveCodeBenchReleaseConfig:
+class LiveCodeBenchConfig:
     hf_id: str = MISSING
     revision: str = MISSING
     release_version: str = MISSING

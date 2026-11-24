@@ -1,5 +1,5 @@
 vllm:
-  _target_: quantcoder.serving.ServerSettings
+  _target_: quantcoder.serving.vllm.ServerSettings
   host: 127.0.0.1
   port: 8000
   max_model_len: 65536

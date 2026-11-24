@@ -3,9 +3,9 @@ import math
 import numpy as np
 import pandas as pd
 
-from quantcoder.metrics import count_flips, pass_at_k
-from quantcoder.statistics import mcnemar_exact, paired_bootstrap_interval
-from quantcoder.variants import BASELINE_METHOD
+from quantcoder.analysis.metrics import count_flips, pass_at_k
+from quantcoder.analysis.statistics import mcnemar_exact, paired_bootstrap_interval
+from quantcoder.model_variants import BASELINE_METHOD
 
 _VARIANT_COLUMNS = ['variant', 'base_model', 'quantization_method', 'bits']
 

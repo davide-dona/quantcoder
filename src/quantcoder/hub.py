@@ -2,7 +2,7 @@ from pathlib import Path
 
 from huggingface_hub import HfApi, snapshot_download
 
-from quantcoder.variants import WeightSource
+from quantcoder.model_variants import WeightSource
 
 
 def publish_variant(*, checkpoint_dir: Path, repo_id: str, branch: str) -> str:

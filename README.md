@@ -7,7 +7,7 @@ Open-source agent harnesses are freely available, so what keeps a coding agent o
 
 ## Running the study
 
-Each stage is one script in `scripts/` with its own Hydra config in `configs/stages/`. The config groups it composes are organized by concern: `base_model`, `quantization/` (method, precision and the layers left in BF16), `calibration_data`, `serving/` (vLLM and decoding), `livecodebench_release` and `variants_repo`. A variant is chosen by `base_model` (`qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-27b`), `quantization/method` (`bf16`, `gptq`, `awq`) and `quantization/precision` (`w8-g128`, `w4-g128`, `w3-g128`, or `none` for BF16). Every stage writes to `outputs/<stage>/<variant>/`, and a directory there is always a finished run.
+Each stage is one script in `scripts/` with its own Hydra config in `configs/stages/`. The config groups it composes are organized by concern: `models`, `quantization/` (method, precision and the layers left in BF16), `calibration_data`, `serving/` (vLLM and decoding), `livecodebench` (the benchmark release) and `hf_repo` (the repo that holds the quantized variants). A variant is chosen by `models` (`qwen3.5-4b`, `qwen3.5-9b`, `qwen3.5-27b`), `quantization/method` (`bf16`, `gptq`, `awq`) and `quantization/precision` (`w8-g128`, `w4-g128`, `w3-g128`, or `none` for BF16). Every stage writes to `outputs/<stage>/<variant>/`, and a directory there is always a finished run.
 
 The tools pin incompatible libraries, so each runs in its own environment, one per dependency group in `pyproject.toml`:
 
@@ -33,11 +33,11 @@ For example, to serve a variant and run both LiveCodeBench runs against it:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-serve uv run --no-default-groups --group serve \
-  python scripts/serve.py session=livecodebench base_model=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128 &
+  python scripts/serve.py session=livecodebench models=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128 &
 UV_PROJECT_ENVIRONMENT=.venv-livecodebench uv run --no-default-groups --group livecodebench \
-  python scripts/run_livecodebench.py base_model=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128
+  python scripts/run_livecodebench.py models=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128
 UV_PROJECT_ENVIRONMENT=.venv-livecodebench uv run --no-default-groups --group livecodebench \
-  python scripts/run_livecodebench.py base_model=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128 \
+  python scripts/run_livecodebench.py models=qwen3.5-9b quantization/method=gptq quantization/precision=w4-g128 \
   serving/decoding=greedy num_samples=1
 ```
 

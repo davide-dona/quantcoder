@@ -12,7 +12,7 @@ class WeightSource:
 
 
 @dataclass(frozen=True, slots=True)
-class Variant:
+class ModelVariant:
     """One model of the grid: a base model, kept in BF16 or quantized by one quantization method."""
 
     base_model: str
@@ -57,16 +57,16 @@ class Variant:
             'group_size': self.group_size,
         }
 
-    def weight_source(self, *, base: WeightSource, variants_repo_id: str) -> WeightSource:
+    def weight_source(self, *, base: WeightSource, hf_repo_id: str) -> WeightSource:
         """Return where the weights of this variant are published.
 
         Args:
             base: The official checkpoint of the model, pinned to one commit.
-            variants_repo_id: The repo that holds every quantized variant, one branch each.
+            hf_repo_id: The repo that holds every quantized variant, one branch each.
 
         Returns:
             WeightSource: The official checkpoint for the baseline, otherwise the variant's branch.
         """
         if self.is_baseline:
             return base
-        return WeightSource(repo_id=variants_repo_id, revision=self.name)
+        return WeightSource(repo_id=hf_repo_id, revision=self.name)

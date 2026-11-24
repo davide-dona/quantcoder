@@ -10,27 +10,27 @@ from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 from transformers import AutoModelForImageTextToText, AutoTokenizer, CompressedTensorsConfig, PreTrainedModel
 
-from quantcoder.calibration_data import encode_rows, load_calibration_split
 from quantcoder.config import (
-    BaseModelConfig,
     CalibrationDataConfig,
+    HfRepoConfig,
+    ModelConfig,
+    ModelVariantConfig,
     QuantizationConfig,
-    VariantConfig,
-    VariantsRepoConfig,
     store_stage_schema,
 )
-from quantcoder.fidelity import SequenceComparisons, compare_on_sequence
 from quantcoder.hub import download_weights
+from quantcoder.model_variants import ModelVariant, WeightSource
+from quantcoder.quantization.calibration_data import encode_rows, load_calibration_split
+from quantcoder.quantization.fidelity import SequenceComparisons, compare_on_sequence
 from quantcoder.runs import open_run, write_json, write_run_record
-from quantcoder.variants import Variant, WeightSource
 
 
 @dataclass
 class FidelityConfig:
-    base_model: BaseModelConfig = MISSING
+    model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    variant: VariantConfig = MISSING
-    variants_repo: VariantsRepoConfig = MISSING
+    model_variant: ModelVariantConfig = MISSING
+    hf_repo: HfRepoConfig = MISSING
     calibration_data: CalibrationDataConfig = MISSING
     num_sequences: int = 256
     max_seq_length: int = 2048
@@ -47,17 +47,17 @@ store_stage_schema('fidelity_schema', FidelityConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/fidelity')
 def main(config: FidelityConfig) -> None:
-    variant: Variant = instantiate(config.variant)
-    if variant.is_baseline:
+    model_variant: ModelVariant = instantiate(config.model_variant)
+    if model_variant.is_baseline:
         raise ValueError('The BF16 baseline is the reference: pick a quantized variant')
-    run_dir = Path(config.output_root) / 'fidelity' / variant.name
+    run_dir = Path(config.output_root) / 'fidelity' / model_variant.name
     if run_dir.exists():
         print(f'Already complete, skipping: {run_dir}')
         return
 
-    base = WeightSource(repo_id=config.base_model.hf_id, revision=config.base_model.revision)
+    base = WeightSource(repo_id=config.model.hf_id, revision=config.model.revision)
     reference_dir = download_weights(base)
-    candidate_dir = download_weights(variant.weight_source(base=base, variants_repo_id=config.variants_repo.repo_id))
+    candidate_dir = download_weights(model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id))
     tokenizer = AutoTokenizer.from_pretrained(reference_dir)
     split = load_calibration_split(
         hf_id=config.calibration_data.hf_id,
@@ -75,7 +75,7 @@ def main(config: FidelityConfig) -> None:
             work_dir,
             stage='fidelity',
             resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity=variant.identity(),
+            identity=model_variant.identity(),
             environment={
                 'reference_commit': reference_dir.name,
                 'candidate_commit': candidate_dir.name,
@@ -92,7 +92,7 @@ def main(config: FidelityConfig) -> None:
             weights_dir=candidate_dir, gpus=config.candidate_gpus, memory_per_gpu=config.memory_per_gpu, decompress=True
         )
 
-        print(f'Comparing {variant.name} with BF16 on {len(sequences)} held-out sequences')
+        print(f'Comparing {model_variant.name} with BF16 on {len(sequences)} held-out sequences')
         start = time.perf_counter()
         results = []
         for row_id, input_ids in zip(rows['row_id'], sequences, strict=True):

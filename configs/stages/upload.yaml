@@ -1,10 +1,11 @@
+# @package _global_
 defaults:
   - /upload_schema
   - /quiet
-  - /base_model: ???
+  - /models: ???
   - /quantization/method: ???
   - /quantization/precision: ???
   - /quantization/layers
-  - /variants_repo: quantcoder
-  - /variant
+  - /hf_repo: quantcoder
+  - /model_variant
   - _self_

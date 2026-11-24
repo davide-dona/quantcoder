@@ -6,15 +6,15 @@ import hydra
 import pandas as pd
 from omegaconf import MISSING
 
+from quantcoder.analysis.sweep import collect_runs, finished_runs
+from quantcoder.benchmarks.livecodebench import Generations
+from quantcoder.benchmarks.swe_agent import Trajectories, parse_trajectories
+from quantcoder.benchmarks.swebench import Resolutions
 from quantcoder.config import store_stage_schema
-from quantcoder.fidelity import SequenceComparisons
-from quantcoder.livecodebench import Generations
+from quantcoder.quantization.fidelity import SequenceComparisons
 from quantcoder.runs import read_run_record
-from quantcoder.swe_agent import Trajectories, parse_trajectories
-from quantcoder.swebench import Resolutions
-from quantcoder.sweep import collect_runs, finished_runs
-from quantcoder.usage_log import COLUMNS as USAGE_COLUMNS
-from quantcoder.usage_log import read_usage_log
+from quantcoder.serving.usage_log import COLUMNS as USAGE_COLUMNS
+from quantcoder.serving.usage_log import read_usage_log
 
 _MEMORY_COLUMNS = {'weight_gib': 'float64', 'cache_gib': 'float64', 'context_length': 'int64'}
 

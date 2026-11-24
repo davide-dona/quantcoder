@@ -6,7 +6,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from quantcoder.variants import BASELINE_METHOD  # noqa: E402
+from quantcoder.model_variants import BASELINE_METHOD  # noqa: E402
 
 # A quantization method keeps one color and one marker in every figure.
 QUANTIZATION_METHOD_STYLES = {

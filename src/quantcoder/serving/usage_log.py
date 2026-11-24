@@ -28,7 +28,7 @@ COLUMNS = {
 class UsageLogMiddleware:
     """ASGI middleware that appends the token usage and latency of every chat completion to a JSONL file.
 
-    vLLM loads it with `--middleware quantcoder.usage_log.UsageLogMiddleware` and builds it
+    vLLM loads it with `--middleware quantcoder.serving.usage_log.UsageLogMiddleware` and builds it
     with the app as its only argument, so the file is named by the `QUANTCODER_USAGE_LOG`
     environment variable. Only non-streaming responses carry their usage in the body.
     """

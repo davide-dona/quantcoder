@@ -14,29 +14,29 @@ from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 
 from quantcoder.config import (
-    BaseModelConfig,
+    HfRepoConfig,
+    ModelConfig,
+    ModelVariantConfig,
     QuantizationConfig,
     ServingConfig,
-    VariantConfig,
-    VariantsRepoConfig,
     store_stage_schema,
 )
 from quantcoder.hub import download_weights
-from quantcoder.memory import sequence_cache_bytes
+from quantcoder.model_variants import ModelVariant, WeightSource
 from quantcoder.runs import write_json, write_run_record
-from quantcoder.serving import ServerSettings, read_weight_memory_gib, vllm_command, wait_until_ready
-from quantcoder.usage_log import USAGE_LOG_ENV
-from quantcoder.variants import Variant, WeightSource
+from quantcoder.serving.memory import sequence_cache_bytes
+from quantcoder.serving.usage_log import USAGE_LOG_ENV
+from quantcoder.serving.vllm import ServerSettings, read_weight_memory_gib, vllm_command, wait_until_ready
 
 _GIB = 1024**3
 
 
 @dataclass
 class ServeConfig:
-    base_model: BaseModelConfig = MISSING
+    model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    variant: VariantConfig = MISSING
-    variants_repo: VariantsRepoConfig = MISSING
+    model_variant: ModelVariantConfig = MISSING
+    hf_repo: HfRepoConfig = MISSING
     serving: ServingConfig = MISSING
     session: str = MISSING
     startup_timeout_s: float = 1800
@@ -50,21 +50,21 @@ store_stage_schema('serve_schema', ServeConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/serve')
 def main(config: ServeConfig) -> None:
-    variant: Variant = instantiate(config.variant)
+    model_variant: ModelVariant = instantiate(config.model_variant)
     settings: ServerSettings = instantiate(config.serving.vllm)
-    source = variant.weight_source(
-        base=WeightSource(repo_id=config.base_model.hf_id, revision=config.base_model.revision),
-        variants_repo_id=config.variants_repo.repo_id,
+    source = model_variant.weight_source(
+        base=WeightSource(repo_id=config.model.hf_id, revision=config.model.revision),
+        hf_repo_id=config.hf_repo.repo_id,
     )
     weights_dir = download_weights(source)
     run_id = datetime.now().strftime('%Y%m%d-%H%M%S')
-    run_dir = Path(config.output_root) / 'serve' / variant.name / config.session / run_id
+    run_dir = Path(config.output_root) / 'serve' / model_variant.name / config.session / run_id
     run_dir.mkdir(parents=True)
     write_run_record(
         run_dir,
         stage='serve',
         resolved_config=OmegaConf.to_yaml(config, resolve=True),
-        identity={**variant.identity(), 'session': config.session},
+        identity={**model_variant.identity(), 'session': config.session},
         environment={
             'weights_repo': source.repo_id,
             'weights_commit': weights_dir.name,
@@ -75,8 +75,8 @@ def main(config: ServeConfig) -> None:
     )
 
     log_path = run_dir / 'server.log'
-    command = vllm_command(weights_dir=weights_dir, served_model_name=variant.name, settings=settings)
-    print(f'Serving {variant.name} at {settings.base_url}, log in {log_path}')
+    command = vllm_command(weights_dir=weights_dir, served_model_name=model_variant.name, settings=settings)
+    print(f'Serving {model_variant.name} at {settings.base_url}, log in {log_path}')
     with log_path.open('w') as log:
         process = subprocess.Popen(
             command,
@@ -99,7 +99,7 @@ def main(config: ServeConfig) -> None:
                 'context_length': settings.max_model_len,
             },
         )
-        print(f'Ready: {variant.name}')
+        print(f'Ready: {model_variant.name}')
         sys.exit(process.wait())
 
 

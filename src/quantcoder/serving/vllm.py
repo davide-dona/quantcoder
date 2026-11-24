@@ -71,7 +71,7 @@ def vllm_command(*, weights_dir: Path, served_model_name: str, settings: ServerS
         '--default-chat-template-kwargs',
         json.dumps({'enable_thinking': settings.enable_thinking}),
         '--middleware',
-        'quantcoder.usage_log.UsageLogMiddleware',
+        'quantcoder.serving.usage_log.UsageLogMiddleware',
     ]
 
 

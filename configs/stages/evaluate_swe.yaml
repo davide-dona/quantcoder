@@ -1,9 +1,10 @@
+# @package _global_
 defaults:
   - /evaluate_swe_schema
   - /quiet
-  - /base_model: ???
+  - /models: ???
   - /quantization/method: bf16
   - /quantization/precision: none
   - /quantization/layers
-  - /variant
+  - /model_variant
   - _self_

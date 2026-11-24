@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from quantcoder.parquet import ParquetTable
-from quantcoder.usage_log import prompt_key
+from quantcoder.serving.usage_log import prompt_key
 
 # SWE-agent's log lines start with Python logging's default `asctime`.
 _LOG_TIME = re.compile(r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ')

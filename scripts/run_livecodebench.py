@@ -10,27 +10,27 @@ from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 from openai import OpenAI
 
+from quantcoder.benchmarks.livecodebench import DecodingSettings, grade_answers, load_problems, sample_answers
 from quantcoder.config import (
-    BaseModelConfig,
-    LiveCodeBenchReleaseConfig,
+    LiveCodeBenchConfig,
+    ModelConfig,
+    ModelVariantConfig,
     QuantizationConfig,
     ServingConfig,
-    VariantConfig,
     store_stage_schema,
 )
-from quantcoder.livecodebench import DecodingSettings, grade_answers, load_problems, sample_answers
+from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_json, write_run_record
-from quantcoder.serving import ServerSettings
-from quantcoder.variants import Variant
+from quantcoder.serving.vllm import ServerSettings
 
 
 @dataclass
 class RunLiveCodeBenchConfig:
-    base_model: BaseModelConfig = MISSING
+    model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    variant: VariantConfig = MISSING
+    model_variant: ModelVariantConfig = MISSING
     serving: ServingConfig = MISSING
-    livecodebench_release: LiveCodeBenchReleaseConfig = MISSING
+    livecodebench: LiveCodeBenchConfig = MISSING
     num_samples: int = 10
     max_tokens: int = 8192
     seed: int = 0
@@ -46,22 +46,22 @@ store_stage_schema('livecodebench_schema', RunLiveCodeBenchConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/livecodebench')
 def main(config: RunLiveCodeBenchConfig) -> None:
-    variant: Variant = instantiate(config.variant)
+    model_variant: ModelVariant = instantiate(config.model_variant)
     settings: ServerSettings = instantiate(config.serving.vllm)
-    run_dir = Path(config.output_root) / 'livecodebench' / variant.name / config.serving.decoding.name
+    run_dir = Path(config.output_root) / 'livecodebench' / model_variant.name / config.serving.decoding.name
     if run_dir.exists():
         print(f'Already complete, skipping: {run_dir}')
         return
 
     dataset_dir = Path(
         snapshot_download(
-            config.livecodebench_release.hf_id,
+            config.livecodebench.hf_id,
             repo_type='dataset',
-            revision=config.livecodebench_release.revision,
+            revision=config.livecodebench.revision,
             allow_patterns='*.jsonl',
         )
     )
-    problems = load_problems(dataset_dir=dataset_dir, release_version=config.livecodebench_release.release_version)
+    problems = load_problems(dataset_dir=dataset_dir, release_version=config.livecodebench.release_version)
     decoding = DecodingSettings(
         temperature=config.serving.decoding.temperature,
         top_p=config.serving.decoding.top_p,
@@ -78,18 +78,19 @@ def main(config: RunLiveCodeBenchConfig) -> None:
             work_dir,
             stage='livecodebench',
             resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity={**variant.identity(), 'decoding': config.serving.decoding.name},
+            identity={**model_variant.identity(), 'decoding': config.serving.decoding.name},
             environment={'livecodebench_version': version('livecodebench')},
         )
         total = len(problems) * config.num_samples
         print(
-            f'{variant.name}: {len(problems)} problems x {config.num_samples} samples ({config.serving.decoding.name})'
+            f'{model_variant.name}: {len(problems)} problems x {config.num_samples} samples '
+            f'({config.serving.decoding.name})'
         )
         start = time.perf_counter()
         answers = sample_answers(
             problems=problems,
             client=client,
-            model=variant.name,
+            model=model_variant.name,
             decoding=decoding,
             num_samples=config.num_samples,
             seed=config.seed,

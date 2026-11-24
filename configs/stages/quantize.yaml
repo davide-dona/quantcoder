@@ -1,10 +1,11 @@
+# @package _global_
 defaults:
   - /quantize_schema
   - /quiet
-  - /base_model: ???
+  - /models: ???
   - /quantization/method: ???
   - /quantization/precision: ???
   - /quantization/layers
   - /calibration_data: magicoder_oss_instruct
-  - /variant
+  - /model_variant
   - _self_
