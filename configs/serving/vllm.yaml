@@ -1,0 +1,10 @@
+vllm:
+  _target_: quantcoder.serving.ServerSettings
+  host: 127.0.0.1
+  port: 8000
+  max_model_len: 65536
+  gpu_memory_utilization: 0.9
+  tensor_parallel_size: 1
+  seed: 0
+  tool_call_parser: qwen3_coder
+  enable_thinking: false

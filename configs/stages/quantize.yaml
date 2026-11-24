@@ -1,0 +1,10 @@
+defaults:
+  - /quantize_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: ???
+  - /quantization/precision: ???
+  - /quantization/layers
+  - /calibration_data: magicoder_oss_instruct
+  - /variant
+  - _self_

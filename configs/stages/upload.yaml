@@ -1,0 +1,10 @@
+defaults:
+  - /upload_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: ???
+  - /quantization/precision: ???
+  - /quantization/layers
+  - /variants_repo: quantcoder
+  - /variant
+  - _self_

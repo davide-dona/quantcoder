@@ -1,0 +1,115 @@
+import json
+import shutil
+import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+@contextmanager
+def open_run(run_dir: Path) -> Iterator[Path]:
+    """Yield a working directory that becomes `run_dir` only if the block completes.
+
+    A run directory that exists is therefore always a finished run. Leftovers of a
+    crashed attempt live under a different name and are discarded on the next attempt.
+
+    Args:
+        run_dir: The directory the finished run is moved to.
+
+    Returns:
+        Iterator[Path]: The working directory to write the run's files into.
+    """
+    work_dir = run_dir.with_name(f'{run_dir.name}.partial')
+    if work_dir.exists():
+        shutil.rmtree(work_dir)
+    work_dir.mkdir(parents=True)
+    yield work_dir
+    work_dir.rename(run_dir)
+
+
+@contextmanager
+def resume_run(run_dir: Path) -> Iterator[Path]:
+    """Yield a working directory that keeps what earlier attempts wrote, and becomes `run_dir` when the block completes.
+
+    For stages whose tool resumes on its own, such as a SWE-agent batch that skips finished tasks.
+
+    Args:
+        run_dir: The directory the finished run is moved to.
+
+    Returns:
+        Iterator[Path]: The working directory, created if this is the first attempt.
+    """
+    work_dir = run_dir.with_name(f'{run_dir.name}.partial')
+    work_dir.mkdir(parents=True, exist_ok=True)
+    yield work_dir
+    work_dir.rename(run_dir)
+
+
+def write_run_record(
+    work_dir: Path, *, stage: str, resolved_config: str, identity: dict[str, Any], environment: dict[str, Any]
+) -> None:
+    """Save what produced a run: its configuration, command line, code revision and environment.
+
+    Args:
+        work_dir: The run's directory.
+        stage: The name of the stage that wrote the run.
+        resolved_config: The run's Hydra configuration with every interpolation resolved, as YAML.
+        identity: The choices that name the run, such as the variant. Later stages read these.
+        environment: What the configuration does not hold, such as the weights commit or the GPU.
+    """
+    (work_dir / 'config.yaml').write_text(resolved_config)
+    write_json(
+        work_dir / 'run.json',
+        {
+            'stage': stage,
+            'identity': identity,
+            'environment': environment,
+            'command': sys.argv,
+            'started_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+            'git_revision': _git('rev-parse', 'HEAD'),
+            'git_dirty': bool(_git('status', '--porcelain')),
+        },
+    )
+
+
+def read_run_record(run_dir: Path) -> dict[str, Any]:
+    """Read the record a stage wrote with `write_run_record`.
+
+    Args:
+        run_dir: The run's directory.
+
+    Returns:
+        dict[str, Any]: The record, with `identity` and `environment` among its keys.
+    """
+    return read_json(run_dir / 'run.json')
+
+
+def write_json(path: Path, value: dict[str, Any]) -> None:
+    """Write a dictionary as indented JSON.
+
+    Args:
+        path: The file to write.
+        value: The dictionary to write.
+    """
+    path.write_text(json.dumps(value, indent=2) + '\n')
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    """Read a JSON file.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        dict[str, Any]: Its content.
+    """
+    return json.loads(path.read_text())
+
+
+def _git(*arguments: str) -> str | None:
+    """Return the output of a git command, or None when it fails, as in a repository without commits."""
+    result = subprocess.run(['git', *arguments], capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else None

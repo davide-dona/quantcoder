@@ -1,0 +1,14 @@
+defaults:
+  - /serve_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: bf16
+  - /quantization/precision: none
+  - /quantization/layers
+  - /variants_repo: quantcoder
+  - /serving/vllm
+  - /variant
+  - _self_
+
+# Which client the server is started for, so its usage log is read with that benchmark.
+session: ???

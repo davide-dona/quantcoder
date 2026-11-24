@@ -18,7 +18,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - Qwen3.5 at 4B, 9B and 27B.
 - The BF16 baselines are the official Qwen checkpoints, pinned to one commit.
-- Open: thinking on or off. It changes answer length and run time on both benchmarks, so it is decided after the plan review.
+- Thinking is off on both benchmarks. vLLM applies it to every request as a default of the chat template.
 
 ## Phase 2: Quantization
 
@@ -37,7 +37,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 ## Phase 3: Model storage on Hugging Face
 
-- One Hugging Face model repo holds every quantized variant, one branch per variant, for example `qwen3.5-9b-gptq-w4-g128`.
+- One Hugging Face model repo, `446f6e6e79/quantcoder`, holds every quantized variant, one branch per variant, for example `qwen3.5-9b-gptq-w4-g128`.
 - The BF16 baselines are not uploaded. They load from the official Qwen repos.
 - A variant's branch is its name, built as in Configuration.
 - Uploads run from the machine that quantizes, never from a laptop.
@@ -46,20 +46,24 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - vLLM starts one OpenAI-compatible server per variant on the A100 64GB. The benchmark runners only talk to that server, so serving and benchmarking stay separate.
 - 27B in BF16 is about 54 GB of weights, which leaves too little room for long contexts on one GPU. It runs with tensor parallelism on 2 GPUs. Any other variant whose weights and context do not fit runs the same way.
-- Fixed for every variant: the vLLM version, the maximum context length, the sampling settings Qwen recommends for the chosen thinking mode, the seed, and vLLM's tool-call parser for Qwen3.5.
+- Fixed for every variant: the vLLM version, a maximum context length of 65,536 tokens, the seed, and vLLM's tool-call parser for Qwen3.5 (`qwen3_coder`).
+- Sampling is set by each client per request. The sampled LiveCodeBench runs use Qwen's non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
 
 ## Phase 5: Benchmarks
 
 ### LiveCodeBench
 
-- The official LiveCodeBench runner, code generation scenario, pointed at the vLLM server.
+- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
 - Each problem is a single turn with no tools, so the runs give code and token counts but no tool calls.
 - pass@k: 10 samples per problem, reporting pass@1 and pass@5 with the unbiased estimator.
-- Problem: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025. Qwen3.5 came out in February 2026.
+- Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
 ### SWE-bench with SWE-agent
 
 - SWE-agent is the agent harness: the full version with function calling, so malformed tool calls can be counted. The SWE-bench harness judges whether each patch resolves its issue.
+- SWE-bench Verified, all 500 tasks, one greedy run per variant. That run gives both the resolved rate and the flips.
+- Each task gets at most 100 model calls. LiteLLM cannot price a local model, so SWE-agent's cost limits are off.
+- SWE-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
 
 ## Phase 6: Logging
 
@@ -68,17 +72,22 @@ The benchmark tools already write everything we need. We only write the parsers 
 - LiveCodeBench: the generations and their judgments.
 - SWE-agent: the trajectory file of each task, with every step, tool call and observation.
 - SWE-bench: the evaluation report of each task.
-- vLLM: the token counts of each request.
+- vLLM: the token counts and latency of each request, which a small middleware loaded into the server appends to a file.
 - Hydra saves the resolved config of every run next to its outputs. Each run also records what the config does not hold: the branch commit, the vLLM version and the GPU.
 
 ## Phase 7: Metrics
 
 - LiveCodeBench: pass@k is the main metric. Tokens generated, answer length and failure type (wrong answer, runtime error, time limit, syntax error) are secondary.
 - SWE-bench: resolved rate, steps, input and output tokens, malformed tool calls, repeated actions, exit status and wall-clock time.
+  - A repeated action is an executed action identical, tool and arguments, to the action just before it.
+  - A malformed tool call is a model response SWE-agent cannot parse into exactly one valid tool call.
+  - Wall-clock time is split into environment time, spent running actions in the task's container, and model time, the rest. Load on the Docker machine then does not count against the model.
 - Flips, on both benchmarks against the model's own BF16 version: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
 - KL divergence against the model's own BF16 version, on a fixed code text that is the same for every variant, computed exactly over the full vocabulary offline with HF transformers. Both models read the same text, as in the fixed-text setup of Dutta et al.
   - The text is a set of held-out Magicoder OSS-Instruct samples, the same dataset as the calibration set, with none of the calibration samples in it.
-- Memory, for RQ2: the weight memory vLLM reports when it loads the variant, plus the KV cache needed at one fixed context length, computed from the model shape.
+- Memory, for RQ2: the weight memory vLLM reports when it loads the variant, plus the cache of one sequence at 65,536 tokens, computed from the model shape. Only the full-attention layers keep keys and values per token; the linear-attention layers keep a fixed-size state.
+
+- Differences to BF16 are reported with a 95% paired bootstrap interval over problems or tasks, and flips with the exact McNemar test.
 
 ## Grid
 
@@ -91,3 +100,5 @@ The benchmark tools already write everything we need. We only write the parsers 
 | Qwen3.5-27B | 54 | 27 | 13.5 | 10.1 | 27 | 13.5 | 10.1 |
 
 Pairs for RQ2, close in size: 27B W4 (13.5) against 9B BF16 (18), 27B W3 (10.1) against 9B W8 (9), and 9B W4 (4.5) against 4B W8 (4).
+
+If the pinned vLLM cannot serve W3A16 with groups of 128, W3 is dropped from the grid.

@@ -1,0 +1,10 @@
+defaults:
+  - /swe_agent_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: bf16
+  - /quantization/precision: none
+  - /quantization/layers
+  - /serving/decoding: greedy
+  - /variant
+  - _self_

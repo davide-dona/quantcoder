@@ -1,0 +1,12 @@
+defaults:
+  - /livecodebench_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: bf16
+  - /quantization/precision: none
+  - /quantization/layers
+  - /serving/vllm
+  - /serving/decoding: qwen_nonthinking
+  - /livecodebench_release: release_v6
+  - /variant
+  - _self_

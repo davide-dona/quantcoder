@@ -1,0 +1,11 @@
+defaults:
+  - /fidelity_schema
+  - /quiet
+  - /base_model: ???
+  - /quantization/method: ???
+  - /quantization/precision: ???
+  - /quantization/layers
+  - /variants_repo: quantcoder
+  - /calibration_data: magicoder_oss_instruct
+  - /variant
+  - _self_
