@@ -3,16 +3,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import read_run_record
-
-# The columns that say which variant a row belongs to, added to every table of a sweep.
-IDENTITY_COLUMNS = {
-    'variant': 'string',
-    'base_model': 'string',
-    'quantization_method': 'string',
-    'bits': 'Int64',
-    'group_size': 'Int64',
-}
 
 
 def collect_runs(
@@ -26,14 +18,14 @@ def collect_runs(
         columns: The table's columns and dtypes.
 
     Returns:
-        pd.DataFrame: The rows of every run, with `IDENTITY_COLUMNS` first.
+        pd.DataFrame: The rows of every run, with the variant's `ModelVariant.IDENTITY_COLUMNS` first.
     """
-    schema = IDENTITY_COLUMNS | columns
+    schema = ModelVariant.IDENTITY_COLUMNS | columns
     frames = []
     for run_dir in sorted(run_dirs):
         identity = read_run_record(run_dir)['identity']
         frame = read(run_dir)
-        for column in IDENTITY_COLUMNS:
+        for column in ModelVariant.IDENTITY_COLUMNS:
             frame[column] = identity[column]
         frames.append(frame)
     if not frames:

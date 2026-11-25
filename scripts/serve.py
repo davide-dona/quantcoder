@@ -23,7 +23,7 @@ from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
 from quantcoder.runs import write_run_record
 from quantcoder.serving.memory import MemoryFootprint, full_context_cache_bytes, read_weight_memory_gib
-from quantcoder.serving.request_log import REQUEST_LOG_ENV
+from quantcoder.serving.request_log import RequestLogMiddleware
 from quantcoder.serving.vllm import base_url, vllm_command, wait_until_ready
 
 
@@ -77,7 +77,7 @@ def main(config: ServeConfig) -> None:
             command,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, REQUEST_LOG_ENV: str((run_dir / 'requests.jsonl').resolve())},
+            env={**os.environ, **RequestLogMiddleware.environment(run_dir / 'requests.jsonl')},
         )
         signal.signal(signal.SIGTERM, lambda *_: process.terminate())
         wait_until_ready(base_url=base_url(vllm), process=process, timeout_s=config.startup_timeout_s)

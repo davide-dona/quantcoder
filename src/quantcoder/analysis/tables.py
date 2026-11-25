@@ -5,9 +5,9 @@ import pandas as pd
 
 from quantcoder.analysis.metrics import count_flips, pass_at_k
 from quantcoder.analysis.statistics import mcnemar_exact, paired_bootstrap_interval
-from quantcoder.model_variants import BASELINE_METHOD
+from quantcoder.model_variants import ModelVariant
 
-_VARIANT_COLUMNS = ['variant', 'base_model', 'quantization_method', 'bits']
+_IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
 
 
 def livecodebench_summary(
@@ -27,7 +27,7 @@ def livecodebench_summary(
             BF16 with its interval, the mean output tokens, and the share of each failure type.
     """
     per_problem = (
-        generations.groupby([*_VARIANT_COLUMNS, 'question_id'], dropna=False)
+        generations.groupby([*_IDENTITY_COLUMNS, 'question_id'], dropna=False)
         .agg(num_samples=('passed', 'size'), num_correct=('passed', 'sum'))
         .reset_index()
     )
@@ -35,7 +35,7 @@ def livecodebench_summary(
         per_problem[f'pass@{k}'] = pass_at_k(
             num_samples=per_problem['num_samples'].to_numpy(), num_correct=per_problem['num_correct'].to_numpy(), k=k
         )
-    summary = per_problem.groupby(_VARIANT_COLUMNS, dropna=False)[[f'pass@{k}' for k in ks]].mean().reset_index()
+    summary = per_problem.groupby(_IDENTITY_COLUMNS, dropna=False)[[f'pass@{k}' for k in ks]].mean().reset_index()
     differences = _differences_to_baseline(
         per_problem,
         task_column='question_id',
@@ -45,7 +45,7 @@ def livecodebench_summary(
         generator=generator,
     )
     answers = (
-        generations.groupby(_VARIANT_COLUMNS, dropna=False)
+        generations.groupby(_IDENTITY_COLUMNS, dropna=False)
         .agg(
             mean_output_tokens=('completion_tokens', 'mean'), mean_output_chars=('output', lambda s: s.str.len().mean())
         )
@@ -53,7 +53,7 @@ def livecodebench_summary(
     )
     failures = (
         pd.crosstab(
-            [generations[column] for column in _VARIANT_COLUMNS],
+            [generations[column] for column in _IDENTITY_COLUMNS],
             generations['failure_type'],
             normalize='index',
             dropna=False,
@@ -63,8 +63,8 @@ def livecodebench_summary(
     )
     return (
         summary.merge(differences, on='variant', how='left')
-        .merge(answers, on=_VARIANT_COLUMNS)
-        .merge(failures, on=_VARIANT_COLUMNS)
+        .merge(answers, on=_IDENTITY_COLUMNS)
+        .merge(failures, on=_IDENTITY_COLUMNS)
     )
 
 
@@ -94,7 +94,7 @@ def swe_summary(
             time are summed over the task's requests as the server logged them.
     """
     resolved = resolutions.assign(resolved=resolutions['resolved'].astype(float))
-    summary = resolved.groupby(_VARIANT_COLUMNS, dropna=False)['resolved'].mean().rename('resolved_rate').reset_index()
+    summary = resolved.groupby(_IDENTITY_COLUMNS, dropna=False)['resolved'].mean().rename('resolved_rate').reset_index()
     differences = _differences_to_baseline(
         resolved,
         task_column='instance_id',
@@ -124,8 +124,8 @@ def swe_summary(
         'environment_s',
         'model_s',
     ]
-    workflow = tasks.groupby(_VARIANT_COLUMNS, dropna=False)[workflow_columns].mean().add_prefix('mean_').reset_index()
-    return summary.merge(differences, on='variant', how='left').merge(workflow, on=_VARIANT_COLUMNS, how='left')
+    workflow = tasks.groupby(_IDENTITY_COLUMNS, dropna=False)[workflow_columns].mean().add_prefix('mean_').reset_index()
+    return summary.merge(differences, on='variant', how='left').merge(workflow, on=_IDENTITY_COLUMNS, how='left')
 
 
 def exit_status_shares(trajectories: pd.DataFrame) -> pd.DataFrame:
@@ -138,7 +138,7 @@ def exit_status_shares(trajectories: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: One column per exit status.
     """
     return pd.crosstab(
-        [trajectories[column] for column in _VARIANT_COLUMNS],
+        [trajectories[column] for column in _IDENTITY_COLUMNS],
         trajectories['exit_status'],
         normalize='index',
         dropna=False,
@@ -157,22 +157,17 @@ def flip_summary(per_task: pd.DataFrame, *, task_column: str) -> pd.DataFrame:
             the exact McNemar p-value.
     """
     rows = []
-    for (variant, base_model, quantization_method, bits), frame in per_task.groupby(_VARIANT_COLUMNS, dropna=False):
-        if quantization_method == BASELINE_METHOD:
-            continue
-        baseline = per_task[
-            (per_task['base_model'] == base_model) & (per_task['quantization_method'] == BASELINE_METHOD)
-        ]
+    quantized = per_task[~per_task['is_baseline']]
+    for values, frame in quantized.groupby(_IDENTITY_COLUMNS, dropna=False):
+        identity = dict(zip(_IDENTITY_COLUMNS, values, strict=True))
+        baseline = _baseline_of(per_task, base_model=identity['base_model'])
         baseline_passed = baseline.set_index(task_column)['passed']
         variant_passed = frame.set_index(task_column)['passed']
         flips = count_flips(baseline_passed=baseline_passed, variant_passed=variant_passed)
         aligned_baseline, aligned_variant = baseline_passed.align(variant_passed, join='inner')
         rows.append(
             {
-                'variant': variant,
-                'base_model': base_model,
-                'quantization_method': quantization_method,
-                'bits': bits,
+                **identity,
                 'num_tasks': flips.num_tasks,
                 'correct_to_incorrect': flips.correct_to_incorrect,
                 'incorrect_to_correct': flips.incorrect_to_correct,
@@ -197,7 +192,7 @@ def fidelity_summary(sequences: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: The KL divergence per token, the top-1 agreement and both perplexities.
     """
-    sums = sequences.groupby(_VARIANT_COLUMNS, dropna=False)[
+    sums = sequences.groupby(_IDENTITY_COLUMNS, dropna=False)[
         ['num_predictions', 'reference_nll', 'candidate_nll', 'kl_divergence', 'top1_agreements']
     ].sum()
     return pd.DataFrame(
@@ -250,14 +245,9 @@ def _differences_to_baseline(
 ) -> pd.DataFrame:
     """Return each quantized variant's mean difference to its base model's BF16 and its paired bootstrap interval."""
     rows = []
-    for (variant, base_model, quantization_method), frame in per_task.groupby(
-        ['variant', 'base_model', 'quantization_method'], dropna=False
-    ):
-        if quantization_method == BASELINE_METHOD:
-            continue
-        baseline = per_task[
-            (per_task['base_model'] == base_model) & (per_task['quantization_method'] == BASELINE_METHOD)
-        ]
+    quantized = per_task[~per_task['is_baseline']]
+    for (variant, base_model), frame in quantized.groupby(['variant', 'base_model']):
+        baseline = _baseline_of(per_task, base_model=base_model)
         variant_values, baseline_values = frame.set_index(task_column)[value_column].align(
             baseline.set_index(task_column)[value_column], join='inner'
         )
@@ -282,3 +272,8 @@ def _differences_to_baseline(
             f'{value_column}_difference_high',
         ],
     )
+
+
+def _baseline_of(per_task: pd.DataFrame, *, base_model: str) -> pd.DataFrame:
+    """Return the rows of a base model's BF16 run."""
+    return per_task[per_task['is_baseline'] & (per_task['base_model'] == base_model)]

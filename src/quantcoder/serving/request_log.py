@@ -10,7 +10,7 @@ import pandas as pd
 
 from quantcoder.parquet import ParquetTable
 
-REQUEST_LOG_ENV = 'QUANTCODER_REQUEST_LOG'
+_PATH_ENV = 'QUANTCODER_REQUEST_LOG'
 
 
 class RequestLog(ParquetTable):
@@ -52,9 +52,21 @@ class RequestLogMiddleware:
     """ASGI middleware that appends a `RequestLog` row for every chat completion to a JSONL file.
 
     vLLM loads it with `--middleware quantcoder.serving.request_log.RequestLogMiddleware` and builds it
-    with the app as its only argument, so the file is named by the `QUANTCODER_REQUEST_LOG`
-    environment variable. Only non-streaming responses carry their usage in the body.
+    with the app as its only argument, so the file is named by an environment variable, which
+    `environment` sets. Only non-streaming responses carry their usage in the body.
     """
+
+    @staticmethod
+    def environment(path: Path) -> dict[str, str]:
+        """Return the environment variables that make a server started with them log to `path`.
+
+        Args:
+            path: The JSONL file the middleware appends to.
+
+        Returns:
+            dict[str, str]: The variables to add to the server's environment.
+        """
+        return {_PATH_ENV: str(path.resolve())}
 
     def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
         """Wrap the server's app.
@@ -63,7 +75,7 @@ class RequestLogMiddleware:
             app: The ASGI app the middleware wraps.
         """
         self.app = app
-        self.path = Path(os.environ[REQUEST_LOG_ENV])
+        self.path = Path(os.environ[_PATH_ENV])
 
     async def __call__(
         self,

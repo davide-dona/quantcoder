@@ -3,6 +3,7 @@ import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
@@ -17,8 +18,6 @@ from quantcoder.parquet import ParquetTable
 
 # The prompt and the code extraction LiveCodeBench uses for chat models served behind an OpenAI API.
 _STYLE = LMStyle.OpenAIChat
-
-FAILURE_TYPES = ('passed', 'no_code', 'syntax_error', 'wrong_answer', 'runtime_error', 'time_limit', 'runner_error')
 
 
 class Generations(ParquetTable):
@@ -36,7 +35,7 @@ class Generations(ParquetTable):
         'completion_tokens': 'int64',
         'finish_reason': 'string',
         'passed': 'bool',
-        'failure_type': 'string',  # one of FAILURE_TYPES
+        'failure_type': 'string',  # what `classify_failure` returns
     }
 
 
@@ -169,7 +168,9 @@ def grade_answers(
     return Generations(answers)
 
 
-def classify_failure(*, code: str, passed: bool, metadata: dict) -> str:
+def classify_failure(
+    *, code: str, passed: bool, metadata: dict
+) -> Literal['passed', 'no_code', 'syntax_error', 'wrong_answer', 'runtime_error', 'time_limit', 'runner_error']:
     """Name why an answer failed, from its code and LiveCodeBench's grading metadata.
 
     LiveCodeBench reports code that does not compile as a runtime error, so syntax errors
@@ -181,7 +182,7 @@ def classify_failure(*, code: str, passed: bool, metadata: dict) -> str:
         metadata: The grader's metadata for the answer, with an `error_code` when a test failed.
 
     Returns:
-        str: One of `FAILURE_TYPES`.
+        str: Why the answer failed, or `passed`.
     """
     if passed:
         return 'passed'

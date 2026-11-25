@@ -14,15 +14,13 @@ _OUTCOMES = {
     'incomplete_ids': 'incomplete',
 }
 
-OUTCOMES = tuple(_OUTCOMES.values())
-
 
 class Resolutions(ParquetTable):
     """One row per SWE-bench task, with the harness's verdict on the agent's patch."""
 
     COLUMNS = {
         'instance_id': 'string',
-        'outcome': 'string',  # one of OUTCOMES
+        'outcome': 'string',  # a value of `_OUTCOMES`
         'resolved': 'bool',
     }
 
