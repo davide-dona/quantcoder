@@ -21,6 +21,7 @@ quantize = [
     "compressed-tensors==0.20.1",
     "datasets>=4.8.4",
     "jaxtyping>=0.2.36",
+    "torchvision>=0.28.0",
 ]
 serve = [
     "vllm==0.34.0",
