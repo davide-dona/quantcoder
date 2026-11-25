@@ -5,11 +5,10 @@ from importlib.metadata import version
 from pathlib import Path
 
 import hydra
-from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 
 from quantcoder.benchmarks.swebench import read_run_report
-from quantcoder.config import ModelConfig, ModelVariantConfig, QuantizationConfig, store_stage_schema
+from quantcoder.config import ModelConfig, QuantizationConfig, store_stage_schema
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_run_record
 
@@ -18,7 +17,6 @@ from quantcoder.runs import open_run, write_run_record
 class EvaluateSweConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    model_variant: ModelVariantConfig = MISSING
     dataset_name: str = 'princeton-nlp/SWE-bench_Verified'
     split: str = 'test'
     max_workers: int = 8
@@ -31,7 +29,7 @@ store_stage_schema('evaluate_swe_schema', EvaluateSweConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/evaluate_swe')
 def main(config: EvaluateSweConfig) -> None:
-    model_variant: ModelVariant = instantiate(config.model_variant)
+    model_variant = ModelVariant.from_config(config.model, config.quantization)
     predictions_path = (
         Path(config.output_root) / 'swe_agent' / model_variant.name / 'trajectories' / 'preds.json'
     ).resolve()

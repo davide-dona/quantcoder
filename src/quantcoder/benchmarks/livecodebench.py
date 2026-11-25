@@ -2,7 +2,6 @@ import ast
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -13,35 +12,13 @@ from lcb_runner.prompts.code_generation import format_prompt_generation
 from lcb_runner.utils.extraction_utils import extract_code
 from openai import OpenAI
 
+from quantcoder.config import DecodingConfig
 from quantcoder.parquet import ParquetTable
-
-# The files of `livecodebench/code_generation_lite` each release is made of, as in the
-# dataset's loading script. Releases are cumulative.
-RELEASE_FILES = {
-    f'release_v{version}': [f'test{index if index > 1 else ""}.jsonl' for index in range(1, version + 1)]
-    for version in range(1, 7)
-}
 
 # The prompt and the code extraction LiveCodeBench uses for chat models served behind an OpenAI API.
 _STYLE = LMStyle.OpenAIChat
 
-# LiveCodeBench's grader marks each test with True or a negative error code.
-_ERROR_CODES = {-1: 'time_limit', -2: 'wrong_answer', -3: 'time_limit', -4: 'runtime_error', -5: 'runner_error'}
-
 FAILURE_TYPES = ('passed', 'no_code', 'syntax_error', 'wrong_answer', 'runtime_error', 'time_limit', 'runner_error')
-
-
-@dataclass(frozen=True, slots=True)
-class DecodingSettings:
-    """The decoding settings each request of one run carries."""
-
-    temperature: float
-    top_p: float
-    top_k: int
-    min_p: float
-    presence_penalty: float
-    repetition_penalty: float
-    max_tokens: int
 
 
 class Generations(ParquetTable):
@@ -73,8 +50,13 @@ def load_problems(*, dataset_dir: Path, release_version: str) -> list[CodeGenera
     Returns:
         list[CodeGenerationProblem]: The problems, ordered by id.
     """
+    # The files each release is made of, as in the dataset's loading script. Releases are cumulative.
+    release_files = {
+        f'release_v{version}': [f'test{index if index > 1 else ""}.jsonl' for index in range(1, version + 1)]
+        for version in range(1, 7)
+    }
     problems = []
-    for file_name in RELEASE_FILES[release_version]:
+    for file_name in release_files[release_version]:
         with (dataset_dir / file_name).open() as file:
             problems.extend(CodeGenerationProblem(**json.loads(line)) for line in file if line.strip())
     return sorted(problems, key=lambda problem: problem.question_id)
@@ -85,7 +67,8 @@ def sample_answers(
     problems: list[CodeGenerationProblem],
     client: OpenAI,
     model: str,
-    decoding: DecodingSettings,
+    decoding: DecodingConfig,
+    max_tokens: int,
     num_samples: int,
     seed: int,
     num_workers: int,
@@ -101,6 +84,7 @@ def sample_answers(
         client: The client of the server.
         model: The served model name.
         decoding: The decoding settings.
+        max_tokens: The most tokens an answer may have.
         num_samples: The number of answers per problem.
         seed: The seed the per-request seeds are derived from.
         num_workers: The number of requests in flight at once.
@@ -119,7 +103,7 @@ def sample_answers(
             temperature=decoding.temperature,
             top_p=decoding.top_p,
             presence_penalty=decoding.presence_penalty,
-            max_tokens=decoding.max_tokens,
+            max_tokens=max_tokens,
             seed=seed + problem_index * num_samples + sample_index,
             extra_body={
                 'top_k': decoding.top_k,
@@ -207,4 +191,6 @@ def classify_failure(*, code: str, passed: bool, metadata: dict) -> str:
         ast.parse(code)
     except SyntaxError:
         return 'syntax_error'
-    return _ERROR_CODES.get(metadata.get('error_code'), 'wrong_answer')
+    # The grader marks each test with True or a negative error code.
+    error_codes = {-1: 'time_limit', -2: 'wrong_answer', -3: 'time_limit', -4: 'runtime_error', -5: 'runner_error'}
+    return error_codes.get(metadata.get('error_code'), 'wrong_answer')

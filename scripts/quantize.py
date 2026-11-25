@@ -16,7 +16,6 @@ from transformers import AutoModelForImageTextToText, AutoProcessor
 from quantcoder.config import (
     CalibrationDataConfig,
     ModelConfig,
-    ModelVariantConfig,
     QuantizationConfig,
     store_stage_schema,
 )
@@ -30,7 +29,6 @@ from quantcoder.runs import open_run, write_json, write_run_record
 class QuantizeConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    model_variant: ModelVariantConfig = MISSING
     calibration_data: CalibrationDataConfig = MISSING
     enable_thinking: bool = False
     output_root: str = 'outputs'
@@ -41,7 +39,7 @@ store_stage_schema('quantize_schema', QuantizeConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/quantize')
 def main(config: QuantizeConfig) -> None:
-    model_variant: ModelVariant = instantiate(config.model_variant)
+    model_variant = ModelVariant.from_config(config.model, config.quantization)
     if model_variant.is_baseline:
         raise ValueError('The BF16 baseline is served from the official checkpoint and is not quantized')
     run_dir = Path(config.output_root) / 'quantize' / model_variant.name

@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from quantcoder.config import ModelConfig, QuantizationConfig
+
 BASELINE_METHOD = 'bf16'
 
 
@@ -26,6 +28,24 @@ class ModelVariant:
                 f'{self.quantization_method} with bits={self.bits} and group_size={self.group_size}: the '
                 f'{BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width'
             )
+
+    @classmethod
+    def from_config(cls, model: ModelConfig, quantization: QuantizationConfig) -> 'ModelVariant':
+        """Build the variant that a model and a quantization setting produce.
+
+        Args:
+            model: The base model.
+            quantization: The quantization method and precision applied to it.
+
+        Returns:
+            ModelVariant: The variant, which is the BF16 baseline when the method is `bf16`.
+        """
+        return cls(
+            base_model=model.name,
+            quantization_method=quantization.method.name,
+            bits=quantization.precision.bits,
+            group_size=quantization.precision.group_size,
+        )
 
     @property
     def is_baseline(self) -> bool:

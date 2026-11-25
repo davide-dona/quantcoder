@@ -6,29 +6,26 @@ from pathlib import Path
 
 import hydra
 from huggingface_hub import snapshot_download
-from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 from openai import OpenAI
 
-from quantcoder.benchmarks.livecodebench import DecodingSettings, grade_answers, load_problems, sample_answers
+from quantcoder.benchmarks.livecodebench import grade_answers, load_problems, sample_answers
 from quantcoder.config import (
     LiveCodeBenchConfig,
     ModelConfig,
-    ModelVariantConfig,
     QuantizationConfig,
     ServingConfig,
     store_stage_schema,
 )
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_json, write_run_record
-from quantcoder.serving.vllm import ServerSettings
+from quantcoder.serving.vllm import base_url
 
 
 @dataclass
 class RunLiveCodeBenchConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    model_variant: ModelVariantConfig = MISSING
     serving: ServingConfig = MISSING
     livecodebench: LiveCodeBenchConfig = MISSING
     num_samples: int = 10
@@ -46,8 +43,7 @@ store_stage_schema('livecodebench_schema', RunLiveCodeBenchConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/livecodebench')
 def main(config: RunLiveCodeBenchConfig) -> None:
-    model_variant: ModelVariant = instantiate(config.model_variant)
-    settings: ServerSettings = instantiate(config.serving.vllm)
+    model_variant = ModelVariant.from_config(config.model, config.quantization)
     run_dir = Path(config.output_root) / 'livecodebench' / model_variant.name / config.serving.decoding.name
     if run_dir.exists():
         print(f'Already complete, skipping: {run_dir}')
@@ -62,16 +58,9 @@ def main(config: RunLiveCodeBenchConfig) -> None:
         )
     )
     problems = load_problems(dataset_dir=dataset_dir, release_version=config.livecodebench.release_version)
-    decoding = DecodingSettings(
-        temperature=config.serving.decoding.temperature,
-        top_p=config.serving.decoding.top_p,
-        top_k=config.serving.decoding.top_k,
-        min_p=config.serving.decoding.min_p,
-        presence_penalty=config.serving.decoding.presence_penalty,
-        repetition_penalty=config.serving.decoding.repetition_penalty,
-        max_tokens=config.max_tokens,
+    client = OpenAI(
+        base_url=base_url(config.serving.vllm), api_key='EMPTY', timeout=config.request_timeout_s, max_retries=5
     )
-    client = OpenAI(base_url=settings.base_url, api_key='EMPTY', timeout=config.request_timeout_s, max_retries=5)
 
     with open_run(run_dir) as work_dir:
         write_run_record(
@@ -91,7 +80,8 @@ def main(config: RunLiveCodeBenchConfig) -> None:
             problems=problems,
             client=client,
             model=model_variant.name,
-            decoding=decoding,
+            decoding=config.serving.decoding,
+            max_tokens=config.max_tokens,
             num_samples=config.num_samples,
             seed=config.seed,
             num_workers=config.num_workers,

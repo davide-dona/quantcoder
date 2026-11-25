@@ -1,5 +1,4 @@
-import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import hydra
@@ -13,10 +12,8 @@ from quantcoder.benchmarks.swebench import Resolutions
 from quantcoder.config import store_stage_schema
 from quantcoder.quantization.fidelity import SequenceComparisons
 from quantcoder.runs import read_run_record
-from quantcoder.serving.usage_log import COLUMNS as USAGE_COLUMNS
-from quantcoder.serving.usage_log import read_usage_log
-
-_MEMORY_COLUMNS = {'weight_gib': 'float64', 'cache_gib': 'float64', 'context_length': 'int64'}
+from quantcoder.serving.memory import MemoryFootprint
+from quantcoder.serving.request_log import RequestLog
 
 
 @dataclass
@@ -67,12 +64,12 @@ def main(config: ParseConfig) -> None:
         'requests': collect_runs(
             [run for run in serve_runs if (run / 'requests.jsonl').exists()],
             read=_read_requests,
-            columns={'session': 'string', **USAGE_COLUMNS},
+            columns={'session': 'string', **RequestLog.COLUMNS},
         ),
         'memory': collect_runs(
             [run for run in serve_runs if (run / 'memory.json').exists()],
-            read=lambda run: pd.DataFrame([json.loads((run / 'memory.json').read_text())]),
-            columns=_MEMORY_COLUMNS,
+            read=lambda run: pd.DataFrame([asdict(MemoryFootprint.load(run / 'memory.json'))]),
+            columns=MemoryFootprint.COLUMNS,
         ),
     }
     for name, table in tables.items():
@@ -81,8 +78,8 @@ def main(config: ParseConfig) -> None:
 
 
 def _read_requests(run_dir: Path) -> pd.DataFrame:
-    """Read a server run's usage log, tagged with the client the server was started for."""
-    requests = read_usage_log(run_dir / 'requests.jsonl')
+    """Read a server run's request log, tagged with the client the server was started for."""
+    requests = RequestLog.from_jsonl(run_dir / 'requests.jsonl').frame
     requests['session'] = read_run_record(run_dir)['identity']['session']
     return requests
 

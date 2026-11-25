@@ -8,5 +8,4 @@ defaults:
   - /quantization/layers
   - /hf_repo: quantcoder
   - /calibration_data: magicoder_oss_instruct
-  - /model_variant
   - _self_

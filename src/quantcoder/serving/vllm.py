@@ -1,35 +1,26 @@
 import json
-import re
 import subprocess
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
 
-_WEIGHT_MEMORY_LINE = re.compile(r'Model loading took ([0-9.]+) GiB memory')
+from quantcoder.config import VllmConfig
 
 
-@dataclass(frozen=True, slots=True)
-class ServerSettings:
-    """The vLLM settings that are the same for every variant."""
+def base_url(vllm: VllmConfig) -> str:
+    """Return the OpenAI-compatible endpoint clients call.
 
-    host: str
-    port: int
-    max_model_len: int
-    gpu_memory_utilization: float
-    tensor_parallel_size: int
-    seed: int
-    tool_call_parser: str
-    enable_thinking: bool
+    Args:
+        vllm: The server settings.
 
-    @property
-    def base_url(self) -> str:
-        """The OpenAI-compatible endpoint clients call."""
-        return f'http://{self.host}:{self.port}/v1'
+    Returns:
+        str: For example `http://127.0.0.1:8000/v1`.
+    """
+    return f'http://{vllm.host}:{vllm.port}/v1'
 
 
-def vllm_command(*, weights_dir: Path, served_model_name: str, settings: ServerSettings) -> list[str]:
+def vllm_command(*, weights_dir: Path, served_model_name: str, vllm: VllmConfig) -> list[str]:
     """Build the command line that serves one variant.
 
     The thinking mode is set as a default of the chat template, so every client gets the
@@ -39,7 +30,7 @@ def vllm_command(*, weights_dir: Path, served_model_name: str, settings: ServerS
     Args:
         weights_dir: The local snapshot of the variant's weights.
         served_model_name: The model name clients send, which is the variant's name.
-        settings: The server settings.
+        vllm: The server settings.
 
     Returns:
         list[str]: The arguments of `vllm serve`, starting with the executable.
@@ -51,27 +42,27 @@ def vllm_command(*, weights_dir: Path, served_model_name: str, settings: ServerS
         '--served-model-name',
         served_model_name,
         '--host',
-        settings.host,
+        vllm.host,
         '--port',
-        str(settings.port),
+        str(vllm.port),
         '--max-model-len',
-        str(settings.max_model_len),
+        str(vllm.max_model_len),
         '--gpu-memory-utilization',
-        str(settings.gpu_memory_utilization),
+        str(vllm.gpu_memory_utilization),
         '--tensor-parallel-size',
-        str(settings.tensor_parallel_size),
+        str(vllm.tensor_parallel_size),
         '--seed',
-        str(settings.seed),
+        str(vllm.seed),
         '--language-model-only',
         '--generation-config',
         'vllm',
         '--enable-auto-tool-choice',
         '--tool-call-parser',
-        settings.tool_call_parser,
+        vllm.tool_call_parser,
         '--default-chat-template-kwargs',
-        json.dumps({'enable_thinking': settings.enable_thinking}),
+        json.dumps({'enable_thinking': vllm.enable_thinking}),
         '--middleware',
-        'quantcoder.serving.usage_log.UsageLogMiddleware',
+        'quantcoder.serving.request_log.RequestLogMiddleware',
     ]
 
 
@@ -97,20 +88,3 @@ def wait_until_ready(*, base_url: str, process: subprocess.Popen, timeout_s: flo
         time.sleep(5)
     raise TimeoutError(f'vLLM was not ready after {timeout_s:.0f}s')
 
-
-def read_weight_memory_gib(server_log: str) -> float:
-    """Return the GPU memory the variant's weights took when vLLM loaded them.
-
-    With tensor parallelism each worker logs the memory of its own shard, and the total is
-    their sum.
-
-    Args:
-        server_log: The text vLLM wrote while starting.
-
-    Returns:
-        float: The weight memory in GiB, summed over the workers.
-    """
-    shards = [float(match) for match in _WEIGHT_MEMORY_LINE.findall(server_log)]
-    if not shards:
-        raise ValueError('The server log has no "Model loading took" line')
-    return sum(shards)

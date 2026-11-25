@@ -82,7 +82,7 @@ def swe_summary(
     Args:
         resolutions: The harness verdicts of every variant, with the sweep's identity columns.
         trajectories: The agent trajectories of every variant, with the sweep's identity columns.
-        requests: The usage log of the servers started for SWE-agent, with the sweep's identity
+        requests: The request log of the servers started for SWE-agent, with the sweep's identity
             columns. Each request is tied to its task through `prompt_key`.
         num_resamples: The bootstrap resamples of the interval on the difference to the baseline.
         confidence: The coverage of that interval.

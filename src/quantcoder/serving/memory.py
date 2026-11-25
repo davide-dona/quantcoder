@@ -1,8 +1,65 @@
-from typing import Any
+import json
+import re
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, ClassVar, Self
 
 
-def sequence_cache_bytes(*, text_config: dict[str, Any], context_length: int, cache_dtype_bytes: int) -> int:
-    """Return the memory the cache of one sequence takes at a given context length in a Qwen3.5 model.
+@dataclass(frozen=True, slots=True)
+class MemoryFootprint:
+    """The GPU memory a variant needs to serve one request at its full context.
+
+    The weights are measured by vLLM as it loads them, and the cache is computed from the
+    model's shape with `full_context_cache_bytes`.
+    """
+
+    COLUMNS: ClassVar[dict[str, str]] = {'weight_gib': 'float64', 'cache_gib': 'float64', 'context_length': 'int64'}
+
+    weight_gib: float
+    cache_gib: float
+    context_length: int
+
+    def save(self, path: Path) -> None:
+        """Write the footprint as JSON.
+
+        Args:
+            path: The file to write.
+        """
+        path.write_text(json.dumps(asdict(self), indent=2) + '\n')
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Read a footprint written by `save`.
+
+        Args:
+            path: The file to read.
+
+        Returns:
+            Self: The footprint.
+        """
+        return cls(**json.loads(path.read_text()))
+
+
+def read_weight_memory_gib(server_log: str) -> float:
+    """Return the GPU memory the variant's weights took when vLLM loaded them.
+
+    With tensor parallelism each worker logs the memory of its own shard, and the total is
+    their sum.
+
+    Args:
+        server_log: The text vLLM wrote while starting.
+
+    Returns:
+        float: The weight memory in GiB, summed over the workers.
+    """
+    shards = [float(match) for match in re.findall(r'Model loading took ([0-9.]+) GiB memory', server_log)]
+    if not shards:
+        raise ValueError('The server log has no "Model loading took" line')
+    return sum(shards)
+
+
+def full_context_cache_bytes(*, text_config: dict[str, Any], context_length: int, cache_dtype_bytes: int) -> int:
+    """Return the GPU memory one request holds while decoding at `context_length` tokens in a Qwen3.5 model.
 
     Only the full-attention layers keep keys and values for every token. The
     linear-attention (Gated DeltaNet) layers keep a fixed-size state per sequence: a

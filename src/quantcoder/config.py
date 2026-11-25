@@ -37,15 +37,6 @@ class QuantizationConfig:
 
 
 @dataclass
-class ModelVariantConfig:
-    _target_: str = 'quantcoder.model_variants.ModelVariant'
-    base_model: str = MISSING
-    quantization_method: str = MISSING
-    bits: Optional[int] = None
-    group_size: Optional[int] = None
-
-
-@dataclass
 class CalibrationDataConfig:
     name: str = MISSING
     hf_id: str = MISSING
@@ -64,7 +55,6 @@ class HfRepoConfig:
 
 @dataclass
 class VllmConfig:
-    _target_: str = 'quantcoder.serving.vllm.ServerSettings'
     host: str = MISSING
     port: int = MISSING
     max_model_len: int = MISSING
@@ -97,6 +87,21 @@ class LiveCodeBenchConfig:
     hf_id: str = MISSING
     revision: str = MISSING
     release_version: str = MISSING
+
+
+@dataclass
+class AgentConfig:
+    # A checkout of SWE-agent at the commit pinned in pyproject.toml, which holds its configs and tools.
+    checkout: str = MISSING
+    # Relative to the checkout.
+    base_config: str = 'config/default.yaml'
+    subset: str = 'verified'
+    split: str = 'test'
+    call_limit: int = 100
+    # The vLLM context is 65,536 tokens: the prompt and the answer share it.
+    max_input_tokens: int = 57344
+    max_output_tokens: int = 8192
+    num_workers: int = 8
 
 
 def store_stage_schema(name: str, node: type) -> None:

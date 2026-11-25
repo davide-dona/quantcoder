@@ -4,32 +4,55 @@ import os
 import time
 from collections.abc import Awaitable, Callable, MutableMapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pandas as pd
 
-USAGE_LOG_ENV = 'QUANTCODER_USAGE_LOG'
+from quantcoder.parquet import ParquetTable
 
-# One row per chat completion the server answered.
-COLUMNS = {
-    'response_id': 'string',
-    'prompt_key': 'string',  # `prompt_key` of the request's messages, which names the task
-    'start_time': 'float64',  # Unix time the request arrived
-    'latency_s': 'float64',  # from the request's arrival to the last byte of the response
-    'status': 'int64',
-    'prompt_tokens': 'Int64',
-    'completion_tokens': 'Int64',
-    'num_choices': 'Int64',
-    'finish_reason': 'string',  # of the first choice
-    'num_tool_calls': 'Int64',  # in the first choice
-}
+REQUEST_LOG_ENV = 'QUANTCODER_REQUEST_LOG'
 
 
-class UsageLogMiddleware:
-    """ASGI middleware that appends the token usage and latency of every chat completion to a JSONL file.
+class RequestLog(ParquetTable):
+    """The chat completions one server answered, one row per request.
 
-    vLLM loads it with `--middleware quantcoder.serving.usage_log.UsageLogMiddleware` and builds it
-    with the app as its only argument, so the file is named by the `QUANTCODER_USAGE_LOG`
+    The server writes it as JSONL rather than Parquet: `RequestLogMiddleware` appends a
+    line per request from inside the vLLM process, which is stopped with SIGTERM, so every
+    line written before that stays readable.
+    """
+
+    COLUMNS = {
+        'response_id': 'string',
+        'prompt_key': 'string',  # `prompt_key` of the request's messages, which names the task
+        'start_time': 'float64',  # Unix time the request arrived
+        'latency_s': 'float64',  # from the request's arrival to the last byte of the response
+        'status': 'int64',
+        'prompt_tokens': 'Int64',
+        'completion_tokens': 'Int64',
+        'num_choices': 'Int64',
+        'finish_reason': 'string',  # of the first choice
+        'num_tool_calls': 'Int64',  # in the first choice
+    }
+
+    @classmethod
+    def from_jsonl(cls, path: Path) -> Self:
+        """Read the log a server wrote.
+
+        Args:
+            path: The JSONL file of `RequestLogMiddleware`.
+
+        Returns:
+            Self: The log.
+        """
+        rows = [json.loads(line) for line in path.read_text().splitlines() if line]
+        return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
+
+
+class RequestLogMiddleware:
+    """ASGI middleware that appends a `RequestLog` row for every chat completion to a JSONL file.
+
+    vLLM loads it with `--middleware quantcoder.serving.request_log.RequestLogMiddleware` and builds it
+    with the app as its only argument, so the file is named by the `QUANTCODER_REQUEST_LOG`
     environment variable. Only non-streaming responses carry their usage in the body.
     """
 
@@ -40,7 +63,7 @@ class UsageLogMiddleware:
             app: The ASGI app the middleware wraps.
         """
         self.app = app
-        self.path = Path(os.environ[USAGE_LOG_ENV])
+        self.path = Path(os.environ[REQUEST_LOG_ENV])
 
     async def __call__(
         self,
@@ -48,7 +71,7 @@ class UsageLogMiddleware:
         receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
         send: Callable[[MutableMapping[str, Any]], Awaitable[None]],
     ) -> None:
-        """Pass the request through and log the usage of its response.
+        """Pass the request through and log it with its response.
 
         Args:
             scope: The ASGI connection scope.
@@ -64,13 +87,13 @@ class UsageLogMiddleware:
         request_body = bytearray()
         body = bytearray()
 
-        async def capture_request() -> MutableMapping[str, Any]:
+        async def receive_and_record() -> MutableMapping[str, Any]:
             message = await receive()
             if message['type'] == 'http.request':
                 request_body.extend(message.get('body', b''))
             return message
 
-        async def capture(message: MutableMapping[str, Any]) -> None:
+        async def send_and_record(message: MutableMapping[str, Any]) -> None:
             nonlocal status
             if message['type'] == 'http.response.start':
                 status = message['status']
@@ -78,27 +101,14 @@ class UsageLogMiddleware:
                 body.extend(message.get('body', b''))
             await send(message)
 
-        await self.app(scope, capture_request, capture)
-        row = _usage_row(bytes(body), start_time=start_time, latency_s=time.perf_counter() - start, status=status)
+        await self.app(scope, receive_and_record, send_and_record)
+        row = _response_row(bytes(body), start_time=start_time, latency_s=time.perf_counter() - start, status=status)
         try:
             row['prompt_key'] = prompt_key(json.loads(request_body)['messages'])
         except (ValueError, KeyError):
             pass
         with self.path.open('a') as file:
             file.write(json.dumps(row) + '\n')
-
-
-def read_usage_log(path: Path) -> pd.DataFrame:
-    """Read the usage log a server wrote.
-
-    Args:
-        path: The JSONL file of `UsageLogMiddleware`.
-
-    Returns:
-        pd.DataFrame: One row per chat completion, with the columns of `COLUMNS`.
-    """
-    rows = [json.loads(line) for line in path.read_text().splitlines() if line]
-    return pd.DataFrame(rows, columns=list(COLUMNS)).astype(COLUMNS)
 
 
 def prompt_key(messages: list[dict[str, Any]]) -> str | None:
@@ -124,9 +134,9 @@ def prompt_key(messages: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _usage_row(body: bytes, *, start_time: float, latency_s: float, status: int) -> dict[str, Any]:
+def _response_row(body: bytes, *, start_time: float, latency_s: float, status: int) -> dict[str, Any]:
     """Build the log row of one response from its body."""
-    row: dict[str, Any] = dict.fromkeys(COLUMNS)
+    row: dict[str, Any] = dict.fromkeys(RequestLog.COLUMNS)
     row.update(start_time=start_time, latency_s=latency_s, status=status)
     try:
         response = json.loads(body)

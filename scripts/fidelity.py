@@ -6,7 +6,6 @@ from pathlib import Path
 import hydra
 import pandas as pd
 import torch
-from hydra.utils import instantiate
 from omegaconf import MISSING, OmegaConf
 from transformers import AutoModelForImageTextToText, AutoTokenizer, CompressedTensorsConfig, PreTrainedModel
 
@@ -14,7 +13,6 @@ from quantcoder.config import (
     CalibrationDataConfig,
     HfRepoConfig,
     ModelConfig,
-    ModelVariantConfig,
     QuantizationConfig,
     store_stage_schema,
 )
@@ -29,7 +27,6 @@ from quantcoder.runs import open_run, write_json, write_run_record
 class FidelityConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    model_variant: ModelVariantConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
     calibration_data: CalibrationDataConfig = MISSING
     num_sequences: int = 256
@@ -47,7 +44,7 @@ store_stage_schema('fidelity_schema', FidelityConfig)
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/fidelity')
 def main(config: FidelityConfig) -> None:
-    model_variant: ModelVariant = instantiate(config.model_variant)
+    model_variant = ModelVariant.from_config(config.model, config.quantization)
     if model_variant.is_baseline:
         raise ValueError('The BF16 baseline is the reference: pick a quantized variant')
     run_dir = Path(config.output_root) / 'fidelity' / model_variant.name

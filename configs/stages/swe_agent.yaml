@@ -7,5 +7,4 @@ defaults:
   - /quantization/precision: none
   - /quantization/layers
   - /serving/decoding: greedy
-  - /model_variant
   - _self_

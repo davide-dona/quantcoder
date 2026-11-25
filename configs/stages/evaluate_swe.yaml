@@ -6,5 +6,4 @@ defaults:
   - /quantization/method: bf16
   - /quantization/precision: none
   - /quantization/layers
-  - /model_variant
   - _self_

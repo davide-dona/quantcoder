@@ -1,33 +1,14 @@
 import json
 import re
-from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
+from quantcoder.config import AgentConfig, DecodingConfig
 from quantcoder.parquet import ParquetTable
-from quantcoder.serving.usage_log import prompt_key
-
-# SWE-agent's log lines start with Python logging's default `asctime`.
-_LOG_TIME = re.compile(r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ')
-
-
-@dataclass(frozen=True, slots=True)
-class AgentSettings:
-    """The SWE-agent settings that are the same for every variant."""
-
-    checkout: Path  # a checkout of SWE-agent at the installed commit, which holds its configs and tools
-    base_config: str  # relative to the checkout, such as `config/default.yaml`
-    subset: str
-    split: str
-    call_limit: int
-    max_input_tokens: int
-    max_output_tokens: int
-    temperature: float
-    top_p: float
-    num_workers: int
+from quantcoder.serving.request_log import prompt_key
 
 
 class Trajectories(ParquetTable):
@@ -35,7 +16,7 @@ class Trajectories(ParquetTable):
 
     COLUMNS = {
         'instance_id': 'string',
-        'prompt_key': 'string',  # ties the task to its requests in the server's usage log
+        'prompt_key': 'string',  # ties the task to its requests in the server's request log
         'exit_status': 'string',
         'submitted': 'bool',  # whether the agent left a non-empty patch
         'steps': 'int64',  # actions the agent executed in the environment
@@ -50,7 +31,7 @@ class Trajectories(ParquetTable):
 
 
 def agent_overrides(
-    *, settings: AgentSettings, served_model_name: str, api_base: str, tokenizer_id: str
+    *, agent: AgentConfig, decoding: DecodingConfig, served_model_name: str, api_base: str, tokenizer_id: str
 ) -> dict[str, Any]:
     """Build the SWE-agent configuration that is merged over the base config to run one variant.
 
@@ -58,7 +39,8 @@ def agent_overrides(
     local model, so both cost limits are disabled and the call limit bounds each task.
 
     Args:
-        settings: The agent settings.
+        agent: The agent settings.
+        decoding: The decoding settings, of which the agent sends the temperature and top-p.
         served_model_name: The model name the vLLM server serves, which is the variant's name.
         api_base: The server's OpenAI-compatible endpoint, as seen from the machine running the agent.
         tokenizer_id: The Hub id of the model's tokenizer.
@@ -72,30 +54,30 @@ def agent_overrides(
                 'name': f'hosted_vllm/{served_model_name}',
                 'api_base': api_base,
                 'api_key': 'EMPTY',
-                'temperature': settings.temperature,
-                'top_p': settings.top_p,
-                'per_instance_call_limit': settings.call_limit,
+                'temperature': decoding.temperature,
+                'top_p': decoding.top_p,
+                'per_instance_call_limit': agent.call_limit,
                 'per_instance_cost_limit': 0,
                 'total_cost_limit': 0,
-                'max_input_tokens': settings.max_input_tokens,
-                'max_output_tokens': settings.max_output_tokens,
+                'max_input_tokens': agent.max_input_tokens,
+                'max_output_tokens': agent.max_output_tokens,
                 # SWE-agent counts the prompt's tokens to stop before the context overflows.
                 'custom_tokenizer': {'identifier': tokenizer_id},
             },
         },
-        'instances': {'type': 'swe_bench', 'subset': settings.subset, 'split': settings.split},
-        'num_workers': settings.num_workers,
+        'instances': {'type': 'swe_bench', 'subset': agent.subset, 'split': agent.split},
+        'num_workers': agent.num_workers,
     }
 
 
-def run_batch_command(*, settings: AgentSettings, overrides_path: Path, output_dir: Path) -> list[str]:
+def run_batch_command(*, agent: AgentConfig, overrides_path: Path, output_dir: Path) -> list[str]:
     """Build the `sweagent run-batch` command line.
 
     A batch skips the tasks whose trajectory already has an exit status, so running the
     same command again resumes an interrupted run.
 
     Args:
-        settings: The agent settings.
+        agent: The agent settings.
         overrides_path: The YAML file of `agent_overrides`.
         output_dir: The directory the trajectories and predictions are written to.
 
@@ -106,7 +88,7 @@ def run_batch_command(*, settings: AgentSettings, overrides_path: Path, output_d
         'sweagent',
         'run-batch',
         '--config',
-        str(settings.checkout / settings.base_config),
+        str(Path(agent.checkout).resolve() / agent.base_config),
         '--config',
         str(overrides_path),
         '--output_dir',
@@ -114,7 +96,7 @@ def run_batch_command(*, settings: AgentSettings, overrides_path: Path, output_d
     ]
 
 
-def checkout_environment(checkout: Path) -> dict[str, str]:
+def checkout_environment(checkout: str) -> dict[str, str]:
     """Return the environment variables that point an installed SWE-agent to its checkout.
 
     Args:
@@ -123,11 +105,12 @@ def checkout_environment(checkout: Path) -> dict[str, str]:
     Returns:
         dict[str, str]: The variables to add to the environment of `sweagent`.
     """
+    root = Path(checkout).resolve()
     return {
-        'SWE_AGENT_CONFIG_ROOT': str(checkout),
-        'SWE_AGENT_CONFIG_DIR': str(checkout / 'config'),
-        'SWE_AGENT_TOOLS_DIR': str(checkout / 'tools'),
-        'SWE_AGENT_TRAJECTORY_DIR': str(checkout / 'trajectories'),
+        'SWE_AGENT_CONFIG_ROOT': str(root),
+        'SWE_AGENT_CONFIG_DIR': str(root / 'config'),
+        'SWE_AGENT_TOOLS_DIR': str(root / 'tools'),
+        'SWE_AGENT_TRAJECTORY_DIR': str(root / 'trajectories'),
     }
 
 
@@ -174,10 +157,11 @@ def summarize_trajectory(trajectory: dict[str, Any], *, instance_id: str, info_l
         steps = steps[:-1]
     actions = [step['action'] for step in steps if step['action'].strip()]
     environment_s = sum(step['execution_time'] for step in steps)
+    # SWE-agent's log lines start with Python logging's default `asctime`.
     times = [
         datetime.strptime(match.group(1), '%Y-%m-%d %H:%M:%S,%f')
         for line in info_log.splitlines()
-        if (match := _LOG_TIME.match(line))
+        if (match := re.match(r'^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ', line))
     ]
     return {
         'instance_id': instance_id,

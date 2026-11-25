@@ -7,5 +7,4 @@ defaults:
   - /quantization/precision: ???
   - /quantization/layers
   - /hf_repo: quantcoder
-  - /model_variant
   - _self_

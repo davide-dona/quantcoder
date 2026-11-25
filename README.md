@@ -41,4 +41,4 @@ UV_PROJECT_ENVIRONMENT=.venv-livecodebench uv run --no-default-groups --group li
   serving/decoding=greedy num_samples=1
 ```
 
-SWE-agent runs from a checkout at the commit pinned in `pyproject.toml`, given as `sweagent_checkout`. Running `run_swe_agent.py` again resumes an interrupted batch.
+SWE-agent runs from a checkout at the commit pinned in `pyproject.toml`, given as `agent.checkout`. Running `run_swe_agent.py` again resumes an interrupted batch.

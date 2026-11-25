@@ -8,8 +8,7 @@ defaults:
   - /quantization/layers
   - /hf_repo: quantcoder
   - /serving/vllm
-  - /model_variant
   - _self_
 
-# Which client the server is started for, so its usage log is read with that benchmark.
+# Which client the server is started for, so its request log is read with that benchmark.
 session: ???

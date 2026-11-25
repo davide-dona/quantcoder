@@ -1,6 +1,0 @@
-model_variant:
-  _target_: quantcoder.model_variants.ModelVariant
-  base_model: ${model.name}
-  quantization_method: ${quantization.method.name}
-  bits: ${quantization.precision.bits}
-  group_size: ${quantization.precision.group_size}

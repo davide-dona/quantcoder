@@ -9,5 +9,4 @@ defaults:
   - /serving/vllm
   - /serving/decoding: qwen_nonthinking
   - /livecodebench: release_v6
-  - /model_variant
   - _self_
