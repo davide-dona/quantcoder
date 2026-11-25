@@ -4,8 +4,6 @@ import torch
 from jaxtyping import Float
 from transformers import PreTrainedModel
 
-from quantcoder.parquet import ParquetTable
-
 
 class SequenceFidelity(NamedTuple):
     """Sums over the next-token predictions of one sequence."""
@@ -15,19 +13,6 @@ class SequenceFidelity(NamedTuple):
     candidate_nll: float
     kl_divergence: float  # KL(reference || candidate) between the two next-token distributions, in nats
     top1_agreements: int  # predictions where both models rank the same token first
-
-
-class SequenceComparisons(ParquetTable):
-    """One row per held-out sequence, with the sums of `SequenceFidelity`."""
-
-    COLUMNS = {
-        'row_id': 'int64',
-        'num_predictions': 'int64',
-        'reference_nll': 'float64',
-        'candidate_nll': 'float64',
-        'kl_divergence': 'float64',
-        'top1_agreements': 'int64',
-    }
 
 
 @torch.inference_mode()

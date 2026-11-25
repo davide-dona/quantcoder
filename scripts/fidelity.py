@@ -1,14 +1,20 @@
-import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import hydra
 import pandas as pd
 import torch
 from omegaconf import MISSING, OmegaConf
-from transformers import AutoModelForImageTextToText, AutoTokenizer, CompressedTensorsConfig, PreTrainedModel
+from transformers import (
+    AutoModelForImageTextToText,
+    AutoTokenizer,
+    CompressedTensorsConfig,
+    PreTrainedModel,
+)
 
+from quantcoder.benchmarks.fidelity.comparison import compare_on_sequence
+from quantcoder.benchmarks.fidelity.sequences import SequenceComparisons
 from quantcoder.config import (
     CalibrationDataConfig,
     HfRepoConfig,
@@ -19,7 +25,6 @@ from quantcoder.config import (
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
 from quantcoder.quantization.calibration_data import encode_rows, load_and_split
-from quantcoder.quantization.fidelity import SequenceComparisons, compare_on_sequence
 from quantcoder.runs import open_run, write_json, write_run_record
 
 
@@ -93,23 +98,16 @@ def main(config: FidelityConfig) -> None:
         start = time.perf_counter()
         results = []
         for row_id, input_ids in zip(rows['row_id'], sequences, strict=True):
-            fidelity = compare_on_sequence(reference=reference, candidate=candidate, input_ids=input_ids)
-            results.append({'row_id': row_id, **fidelity._asdict()})
+            sums = compare_on_sequence(reference=reference, candidate=candidate, input_ids=input_ids)
+            results.append({'row_id': row_id, **sums._asdict()})
             if len(results) % 64 == 0:
                 print(f'  {len(results)}/{len(sequences)} sequences  {time.perf_counter() - start:.0f}s', flush=True)
         comparisons = SequenceComparisons(pd.DataFrame(results))
-        comparisons.save(work_dir / 'sequences.parquet')
-        table = comparisons.frame
-        num_predictions = table['num_predictions'].sum()
-        summary = {
-            'kl_divergence': table['kl_divergence'].sum() / num_predictions,
-            'top1_agreement': table['top1_agreements'].sum() / num_predictions,
-            'reference_perplexity': math.exp(table['reference_nll'].sum() / num_predictions),
-            'candidate_perplexity': math.exp(table['candidate_nll'].sum() / num_predictions),
-        }
-        write_json(work_dir / 'summary.json', {key: float(value) for key, value in summary.items()})
+        comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
+        fidelity = comparisons.fidelity()
+        write_json(work_dir / 'summary.json', asdict(fidelity))
 
-    print(f'KL {summary["kl_divergence"]:.4f} nats/token, top-1 agreement {summary["top1_agreement"]:.3f}')
+    print(f'KL {fidelity.kl_divergence:.4f} nats/token, top-1 agreement {fidelity.top1_agreement:.3f}')
     print(f'Run directory: {run_dir}')
 
 

@@ -13,6 +13,7 @@ class MemoryFootprint:
     model's shape with `full_context_cache_bytes`.
     """
 
+    FILE_NAME: ClassVar[str] = 'memory.json'
     COLUMNS: ClassVar[dict[str, str]] = {'weight_gib': 'float64', 'cache_gib': 'float64', 'context_length': 'int64'}
 
     weight_gib: float

@@ -18,6 +18,7 @@ _OUTCOMES = {
 class Resolutions(ParquetTable):
     """One row per SWE-bench task, with the harness's verdict on the agent's patch."""
 
+    FILE_NAME = 'resolutions.parquet'
     COLUMNS = {
         'instance_id': 'string',
         'outcome': 'string',  # a value of `_OUTCOMES`

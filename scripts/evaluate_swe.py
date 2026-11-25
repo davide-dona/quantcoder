@@ -7,7 +7,7 @@ from pathlib import Path
 import hydra
 from omegaconf import MISSING, OmegaConf
 
-from quantcoder.benchmarks.swebench import read_run_report
+from quantcoder.benchmarks.swe.resolutions import Resolutions, read_run_report
 from quantcoder.config import ModelConfig, QuantizationConfig, store_stage_schema
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_run_record
@@ -70,7 +70,7 @@ def main(config: EvaluateSweConfig) -> None:
             cwd=work_dir,
         )
         resolutions = read_run_report(work_dir / 'logs' / 'evaluation' / model_variant.name / 'results.json')
-        resolutions.save(work_dir / 'resolutions.parquet')
+        resolutions.save(work_dir / Resolutions.FILE_NAME)
 
     print(f'Resolved: {resolutions.frame["resolved"].mean():.3f}')
     print(f'Run directory: {run_dir}')

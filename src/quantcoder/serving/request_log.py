@@ -21,6 +21,7 @@ class RequestLog(ParquetTable):
     line written before that stays readable.
     """
 
+    FILE_NAME = 'requests.jsonl'
     COLUMNS = {
         'response_id': 'string',
         'prompt_key': 'string',  # `prompt_key` of the request's messages, which names the task

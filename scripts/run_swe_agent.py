@@ -8,12 +8,8 @@ import hydra
 import yaml
 from omegaconf import MISSING, OmegaConf
 
-from quantcoder.benchmarks.swe_agent import (
-    agent_overrides,
-    checkout_environment,
-    parse_trajectories,
-    run_batch_command,
-)
+from quantcoder.benchmarks.swe.agent import agent_overrides, checkout_environment, run_batch_command
+from quantcoder.benchmarks.swe.trajectories import Trajectories, parse_trajectories
 from quantcoder.config import AgentConfig, ModelConfig, QuantizationConfig, ServingConfig, store_stage_schema
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import resume_run, write_run_record
@@ -65,9 +61,11 @@ def main(config: RunSweAgentConfig) -> None:
         )
         print(f'Running SWE-agent with {model_variant.name} on SWE-bench {config.agent.subset}')
         subprocess.run(command, check=True, env={**os.environ, **checkout_environment(config.agent.checkout)})
-        num_finished = len(parse_trajectories(work_dir / 'trajectories').frame)
+        trajectories = parse_trajectories(work_dir / 'trajectories')
+        num_finished = len(trajectories.frame)
         if num_finished < config.num_tasks:
             raise RuntimeError(f'{num_finished} of {config.num_tasks} tasks finished; run again to resume')
+        trajectories.save(work_dir / Trajectories.FILE_NAME)
 
     print(f'Run directory: {run_dir}')
 

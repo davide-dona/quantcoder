@@ -1,7 +1,0 @@
-# @package _global_
-defaults:
-  - /parse_schema
-  - /quiet
-  - _self_
-
-tables_dir: ${output_root}/tables

@@ -2,11 +2,62 @@ import json
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
+
+_RECORD_FILE = 'run.json'
+
+
+def finished_runs(stage_dir: Path) -> list[Path]:
+    """List the finished run directories of one stage.
+
+    Args:
+        stage_dir: The stage's output directory, such as `outputs/livecodebench`.
+
+    Returns:
+        list[Path]: The directories below `stage_dir` that hold a run record, outside any partial run.
+    """
+    return sorted(
+        path.parent
+        for path in stage_dir.rglob(_RECORD_FILE)
+        if not any(part.endswith('.partial') for part in path.relative_to(stage_dir).parts)
+    )
+
+
+def collect_runs(
+    run_dirs: list[Path],
+    *,
+    read: Callable[[Path], pd.DataFrame],
+    columns: dict[str, str],
+    identity_columns: dict[str, str],
+) -> pd.DataFrame:
+    """Read one table from each run and stack them, each row tagged with its run's identity.
+
+    Args:
+        run_dirs: The run directories, each with the record of `write_run_record`.
+        read: Reads a run's table from its directory.
+        columns: The table's columns and dtypes.
+        identity_columns: The identity fields of the run record added as columns, and their dtypes.
+
+    Returns:
+        pd.DataFrame: The rows of every run, with the identity columns first.
+    """
+    schema = identity_columns | columns
+    frames = []
+    for run in run_dirs:
+        identity = read_run_record(run)['identity']
+        frame = read(run)
+        for column in identity_columns:
+            frame[column] = identity[column]
+        frames.append(frame)
+    if not frames:
+        return pd.DataFrame(columns=list(schema)).astype(schema)
+    return pd.concat(frames, ignore_index=True)[list(schema)].astype(schema)
 
 
 @contextmanager
@@ -62,7 +113,7 @@ def write_run_record(
     """
     (work_dir / 'config.yaml').write_text(resolved_config)
     write_json(
-        work_dir / 'run.json',
+        work_dir / _RECORD_FILE,
         {
             'stage': stage,
             'identity': identity,
@@ -84,7 +135,7 @@ def read_run_record(run_dir: Path) -> dict[str, Any]:
     Returns:
         dict[str, Any]: The record, with `identity` and `environment` among its keys.
     """
-    return read_json(run_dir / 'run.json')
+    return read_json(run_dir / _RECORD_FILE)
 
 
 def write_json(path: Path, value: dict[str, Any]) -> None:

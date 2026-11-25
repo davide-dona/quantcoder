@@ -9,7 +9,10 @@ from huggingface_hub import snapshot_download
 from omegaconf import MISSING, OmegaConf
 from openai import OpenAI
 
-from quantcoder.benchmarks.livecodebench import grade_answers, load_problems, sample_answers
+from quantcoder.benchmarks.livecodebench.generations import Generations
+from quantcoder.benchmarks.livecodebench.grading import grade_answers
+from quantcoder.benchmarks.livecodebench.problems import load_problems
+from quantcoder.benchmarks.livecodebench.sampling import sample_answers
 from quantcoder.config import (
     LiveCodeBenchConfig,
     ModelConfig,
@@ -94,7 +97,7 @@ def main(config: RunLiveCodeBenchConfig) -> None:
             num_processes=config.num_test_processes,
             timeout_s=config.test_timeout_s,
         )
-        generations.save(work_dir / 'generations.parquet')
+        generations.save(work_dir / Generations.FILE_NAME)
         write_json(
             work_dir / 'summary.json',
             {'answering_seconds': answering_seconds, 'pass_rate': float(generations.frame['passed'].mean())},
