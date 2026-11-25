@@ -18,7 +18,7 @@ from quantcoder.config import (
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.quantization.calibration_data import encode_rows, load_calibration_split
+from quantcoder.quantization.calibration_data import encode_rows, load_and_split
 from quantcoder.quantization.fidelity import SequenceComparisons, compare_on_sequence
 from quantcoder.runs import open_run, write_json, write_run_record
 
@@ -56,7 +56,7 @@ def main(config: FidelityConfig) -> None:
     reference_dir = download_weights(base)
     candidate_dir = download_weights(model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id))
     tokenizer = AutoTokenizer.from_pretrained(reference_dir)
-    split = load_calibration_split(
+    split = load_and_split(
         hf_id=config.calibration_data.hf_id,
         revision=config.calibration_data.revision,
         split_seed=config.calibration_data.split_seed,

@@ -21,7 +21,7 @@ from quantcoder.config import (
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.quantization.calibration_data import draw_calibration_rows, encode_rows, load_calibration_split
+from quantcoder.quantization.calibration_data import sample_rows, encode_rows, load_and_split
 from quantcoder.runs import open_run, write_json, write_run_record
 
 
@@ -52,13 +52,13 @@ def main(config: QuantizeConfig) -> None:
     base_dir = download_weights(WeightSource(repo_id=config.model.hf_id, revision=config.model.revision))
     processor = AutoProcessor.from_pretrained(base_dir)
 
-    split = load_calibration_split(
+    split = load_and_split(
         hf_id=config.calibration_data.hf_id,
         revision=config.calibration_data.revision,
         split_seed=config.calibration_data.split_seed,
         heldout_size=config.calibration_data.heldout_size,
     )
-    calibration_rows = draw_calibration_rows(
+    calibration_rows = sample_rows(
         split.calibration_pool, num_samples=config.calibration_data.num_samples, generator=generator
     )
     calibration_set = Dataset.from_dict(

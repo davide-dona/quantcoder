@@ -10,13 +10,8 @@ class CalibrationSplit(NamedTuple):
     heldout: Dataset
 
 
-def load_calibration_split(*, hf_id: str, revision: str, split_seed: int, heldout_size: int) -> CalibrationSplit:
+def load_and_split(*, hf_id: str, revision: str, split_seed: int, heldout_size: int) -> CalibrationSplit:
     """Load the calibration data, coding problems with solutions, and split it into two disjoint parts.
-
-    The split depends only on the pinned revision and the split seed, so every run that
-    passes the same values sees the same rows on each side. Calibration draws only from
-    the pool and the KL divergence reads only the held-out rows, so no model is scored on
-    its own calibration text. Each row keeps its position in the source file as `row_id`.
 
     Args:
         hf_id: The dataset's Hub id.
@@ -27,11 +22,13 @@ def load_calibration_split(*, hf_id: str, revision: str, split_seed: int, heldou
     Returns:
         CalibrationSplit: The calibration pool and the held-out rows.
     """
+    # Load the dataset and check it has the expected columns.
     rows = load_dataset(hf_id, revision=revision, split='train')
     missing = {'problem', 'solution'} - set(rows.column_names)
     if missing:
         raise ValueError(f'{hf_id} has no column {sorted(missing)}, found {rows.column_names}')
     rows = rows.add_column('row_id', list(range(len(rows))))
+    # Shuffle the rows and split them into a calibration pool and held-out rows.
     order = np.random.default_rng(split_seed).permutation(len(rows))
     return CalibrationSplit(
         calibration_pool=rows.select(order[:-heldout_size]),
@@ -39,19 +36,16 @@ def load_calibration_split(*, hf_id: str, revision: str, split_seed: int, heldou
     )
 
 
-def draw_calibration_rows(pool: Dataset, *, num_samples: int, generator: np.random.Generator) -> Dataset:
-    """Draw distinct rows from the calibration pool, in pool order.
-
-    Two runs with the same generator seed draw the same rows, so every method and bit
-    width calibrates on the same samples in the same order.
+def sample_rows(pool: Dataset, *, num_samples: int, generator: np.random.Generator) -> Dataset:
+    """Sample a number of rows from the calibration pool, without replacement.
 
     Args:
-        pool: The calibration pool of `load_calibration_split`.
-        num_samples: The number of rows drawn.
-        generator: The random generator the rows are drawn with.
+        pool: The calibration pool of `load_and_split`.
+        num_samples: The number of rows sampled.
+        generator: The random generator the rows are sampled with.
 
     Returns:
-        Dataset: The drawn rows.
+        Dataset: The sampled rows.
     """
     indices = generator.choice(len(pool), size=num_samples, replace=False)
     return pool.select(np.sort(indices))
@@ -60,7 +54,7 @@ def draw_calibration_rows(pool: Dataset, *, num_samples: int, generator: np.rand
 def encode_rows(
     rows: Dataset, *, tokenizer: PreTrainedTokenizerBase, max_seq_length: int, enable_thinking: bool
 ) -> list[list[int]]:
-    """Render each row as a chat exchange, the format the instruct models are used in, and tokenize it.
+    """Encode the rows of problems and solutions into tokens.
 
     Args:
         rows: Rows with a `problem` and a `solution`.
