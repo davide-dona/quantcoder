@@ -6,11 +6,9 @@ import pandas as pd
 
 class ParquetTable:
     """A table saved as Parquet whose columns and dtypes are declared once, in `COLUMNS`.
-
-    Each subclass declares the schema of one file. Building, saving and loading all go
-    through `COLUMNS`, so a renamed or missing column fails at once.
     """
-
+    
+    # The columns of the table and their dtypes. Subclasses must declare this.
     COLUMNS: ClassVar[dict[str, str]]
 
     def __init__(self, frame: pd.DataFrame) -> None:

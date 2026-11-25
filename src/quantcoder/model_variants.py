@@ -15,9 +15,8 @@ class WeightSource:
 
 @dataclass(frozen=True, slots=True)
 class ModelVariant:
-    """One model of the grid: a base model, kept in BF16 or quantized by one quantization method."""
+    """A model variant, which is a base model with a quantization method and precision applied to it."""
 
-    # The fields of `identity` and their dtypes as table columns.
     IDENTITY_COLUMNS = {
         'variant': 'string',
         'base_model': 'string',
@@ -41,7 +40,7 @@ class ModelVariant:
 
     @classmethod
     def from_config(cls, model: ModelConfig, quantization: QuantizationConfig) -> 'ModelVariant':
-        """Build the variant that a model and a quantization setting produce.
+        """Build a model variant from a model and quantization config.
 
         Args:
             model: The base model.

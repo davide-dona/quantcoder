@@ -91,14 +91,11 @@ class LiveCodeBenchConfig:
 
 @dataclass
 class AgentConfig:
-    # A checkout of SWE-agent at the commit pinned in pyproject.toml, which holds its configs and tools.
     checkout: str = MISSING
-    # Relative to the checkout.
     base_config: str = 'config/default.yaml'
     subset: str = 'verified'
     split: str = 'test'
     call_limit: int = 100
-    # The vLLM context is 65,536 tokens: the prompt and the answer share it.
     max_input_tokens: int = 57344
     max_output_tokens: int = 8192
     num_workers: int = 8
