@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from quantcoder.config import ModelConfig, QuantizationConfig
 
-_BASELINE_METHOD = 'bf16'
+BASELINE_METHOD = 'bf16'
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +35,7 @@ class ModelVariant:
         if self.is_baseline != (self.bits is None and self.group_size is None):
             raise ValueError(
                 f'{self.quantization_method} with bits={self.bits} and group_size={self.group_size}: the '
-                f'{_BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width'
+                f'{BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width'
             )
 
     @classmethod
@@ -59,7 +59,7 @@ class ModelVariant:
     @property
     def is_baseline(self) -> bool:
         """Whether this is the unquantized model."""
-        return self.quantization_method == _BASELINE_METHOD
+        return self.quantization_method == BASELINE_METHOD
 
     @property
     def name(self) -> str:
@@ -69,7 +69,7 @@ class ModelVariant:
             str: For example `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline.
         """
         if self.is_baseline:
-            return f'{self.base_model}-{_BASELINE_METHOD}'
+            return f'{self.base_model}-{BASELINE_METHOD}'
         return f'{self.base_model}-{self.quantization_method}-w{self.bits}-g{self.group_size}'
 
     def identity(self) -> dict[str, str | int | bool | None]:

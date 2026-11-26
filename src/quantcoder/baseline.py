@@ -98,7 +98,17 @@ def flips_against_baseline(per_task: pd.DataFrame, *, task_column: str, passed_c
                 'mcnemar_p': mcnemar_exact(reference_passed=baseline_passed, candidate_passed=variant_passed),
             }
         )
-    return pd.DataFrame(rows)
+    return pd.DataFrame(
+        rows,
+        columns=[
+            *_IDENTITY_COLUMNS,
+            'num_tasks',
+            'correct_to_incorrect',
+            'incorrect_to_correct',
+            'flip_rate',
+            'mcnemar_p',
+        ],
+    )
 
 
 def paired_bootstrap_interval(

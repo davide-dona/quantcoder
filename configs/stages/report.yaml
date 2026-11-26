@@ -5,10 +5,15 @@ defaults:
   - _self_
 
 report_dir: ${output_root}/report
-rq2_pairs:
-  - [qwen3.5-27b-gptq-w4-g128, qwen3.5-9b-bf16]
-  - [qwen3.5-27b-awq-w4-g128, qwen3.5-9b-bf16]
-  - [qwen3.5-27b-gptq-w3-g128, qwen3.5-9b-gptq-w8-g128]
-  - [qwen3.5-27b-awq-w3-g128, qwen3.5-9b-awq-w8-g128]
-  - [qwen3.5-9b-gptq-w4-g128, qwen3.5-4b-gptq-w8-g128]
-  - [qwen3.5-9b-awq-w4-g128, qwen3.5-4b-awq-w8-g128]
+model_macros:
+  qwen3.5-4b: qwenFourB
+  qwen3.5-9b: qwenNineB
+  qwen3.5-27b: qwenTwentySevenB
+method_macros:
+  bf16: bfsixteen
+  gptq: gptq
+  awq: awq
+rq2_groups:
+  - [qwen3.5-27b-gptq-w4-g128, qwen3.5-27b-awq-w4-g128, qwen3.5-9b-bf16]
+  - [qwen3.5-27b-gptq-w3-g128, qwen3.5-27b-awq-w3-g128, qwen3.5-9b-gptq-w8-g128, qwen3.5-9b-awq-w8-g128]
+  - [qwen3.5-9b-gptq-w4-g128, qwen3.5-9b-awq-w4-g128, qwen3.5-4b-gptq-w8-g128, qwen3.5-4b-awq-w8-g128]

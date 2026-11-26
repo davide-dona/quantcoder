@@ -53,19 +53,3 @@ def summarize(resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: p
     )
     return resolved_rate.merge(workflow, on=_IDENTITY_COLUMNS, how='left')
 
-
-def exit_status_shares(trajectories: pd.DataFrame) -> pd.DataFrame:
-    """Return the share of each SWE-agent exit status, one row per variant.
-
-    Args:
-        trajectories: The agent trajectories of every variant, with the variant's identity columns.
-
-    Returns:
-        pd.DataFrame: One column per exit status.
-    """
-    return pd.crosstab(
-        [trajectories[column] for column in _IDENTITY_COLUMNS],
-        trajectories['exit_status'],
-        normalize='index',
-        dropna=False,
-    ).reset_index()

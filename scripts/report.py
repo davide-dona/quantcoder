@@ -1,5 +1,4 @@
-import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import hydra
@@ -14,27 +13,37 @@ from quantcoder.benchmarks.swe import summary as swe_summary
 from quantcoder.benchmarks.swe.resolutions import Resolutions
 from quantcoder.benchmarks.swe.trajectories import Trajectories
 from quantcoder.config import store_stage_schema
-from quantcoder.figures import plot_against_bits, plot_against_memory
 from quantcoder.model_variants import ModelVariant
+from quantcoder.report.figures import plot_scores_against_memory
+from quantcoder.report.names import Names
+from quantcoder.report.results import variant_results
+from quantcoder.report.tables import fidelity_table, livecodebench_table, swe_bench_table, workflow_table
 from quantcoder.runs import collect_runs, finished_runs
 from quantcoder.serving.memory import MemoryFootprint
 from quantcoder.serving.request_log import RequestLog
+
+# The pass@k columns of the LiveCodeBench table.
+_PASS_AT_KS = [1, 5]
 
 
 @dataclass
 class ReportConfig:
     output_root: str = 'outputs'
     report_dir: str = MISSING
+    # The paper's macro definitions, which LaTeX reads to measure the figure's text.
+    paper_macros: str = MISSING
     # The decoding of each LiveCodeBench run, as named in configs/serving/decoding.
     sampled_decoding: str = 'qwen_nonthinking'
     greedy_decoding: str = 'greedy'
-    ks: list[int] = field(default_factory=lambda: [1, 5])
     num_resamples: int = 10000
     confidence: float = 0.95
     # Each bootstrap starts from this seed, so an interval depends only on its own data.
     seed: int = 0
-    # Each pair sets a larger quantized model against a smaller one at higher precision.
-    rq2_pairs: list[list[str]] = MISSING
+    # The macro name of each base model and quantization method; their order is the order of the rows.
+    model_macros: dict[str, str] = MISSING
+    method_macros: dict[str, str] = MISSING
+    # Groups of variants with similar memory compared for RQ2, each marked with one letter in the tables.
+    rq2_groups: list[list[str]] = MISSING
 
 
 store_stage_schema('report_schema', ReportConfig)
@@ -84,115 +93,78 @@ def main(config: ReportConfig) -> None:
         read=lambda run: pd.DataFrame([asdict(MemoryFootprint.load(run / MemoryFootprint.FILE_NAME))]),
         columns=MemoryFootprint.COLUMNS,
         identity_columns=variant_columns,
-    ).drop_duplicates('variant')[['variant', 'weight_gib', 'cache_gib']]
+    ).drop_duplicates('variant')
 
     sampled = generations[generations['decoding'] == config.sampled_decoding]
     greedy = generations[generations['decoding'] == config.greedy_decoding]
-    ks = list(config.ks)
-    livecodebench = livecodebench_summary.summarize(sampled, ks=ks).merge(
+    bootstrap = {'num_resamples': config.num_resamples, 'confidence': config.confidence, 'seed': config.seed}
+    livecodebench = livecodebench_summary.summarize(sampled, ks=_PASS_AT_KS).merge(
         differences_to_baseline(
-            livecodebench_summary.problem_scores(sampled, ks=ks),
+            livecodebench_summary.problem_scores(sampled, ks=_PASS_AT_KS),
             task_column='question_id',
             value_column='pass@1',
-            num_resamples=config.num_resamples,
-            confidence=config.confidence,
-            seed=config.seed,
+            **bootstrap,
         ),
         on='variant',
         how='left',
     )
-    swe = swe_summary.summarize(resolutions, trajectories, requests[requests['session'] == 'swe_agent']).merge(
-        differences_to_baseline(
-            resolutions,
-            task_column='instance_id',
-            value_column='resolved',
-            num_resamples=config.num_resamples,
-            confidence=config.confidence,
-            seed=config.seed,
-        ),
+    swe_bench = swe_summary.summarize(resolutions, trajectories, requests[requests['session'] == 'swe_agent']).merge(
+        differences_to_baseline(resolutions, task_column='instance_id', value_column='resolved', **bootstrap),
         on='variant',
         how='left',
     )
-    pairs = [(larger, smaller) for larger, smaller in config.rq2_pairs]
-    results = {
-        'livecodebench': livecodebench,
-        'livecodebench_flips': flips_against_baseline(greedy, task_column='question_id', passed_column='passed'),
-        'swe_bench': swe,
-        'swe_bench_flips': flips_against_baseline(resolutions, task_column='instance_id', passed_column='resolved'),
-        'swe_bench_exit_status': swe_summary.exit_status_shares(trajectories),
-        'fidelity': fidelity,
-        'memory': memory,
-        'rq2_livecodebench': _rq2_pairs(livecodebench, memory=memory, pairs=pairs, score='pass@1'),
-        'rq2_swe_bench': _rq2_pairs(swe, memory=memory, pairs=pairs, score='resolved_rate'),
-    }
-    for name, frame in results.items():
-        frame.to_csv(report_dir / f'{name}.csv', index=False)
-
-    plot_against_bits(
-        livecodebench, score='pass@1', label='LiveCodeBench pass@1', path=report_dir / 'rq1_livecodebench.png'
-    )
-    plot_against_bits(
-        swe, score='resolved_rate', label='SWE-bench Verified resolved', path=report_dir / 'rq1_swe_bench.png'
-    )
-    plot_against_memory(
-        livecodebench,
+    results = variant_results(
         memory=memory,
-        score='pass@1',
-        label='LiveCodeBench pass@1',
-        path=report_dir / 'rq2_livecodebench.png',
+        fidelity=fidelity,
+        livecodebench=livecodebench,
+        livecodebench_flips=flips_against_baseline(greedy, task_column='question_id', passed_column='passed'),
+        swe_bench=swe_bench,
+        swe_bench_flips=flips_against_baseline(resolutions, task_column='instance_id', passed_column='resolved'),
     )
-    plot_against_memory(
-        swe,
-        memory=memory,
-        score='resolved_rate',
-        label='SWE-bench Verified resolved',
-        path=report_dir / 'rq2_swe_bench.png',
+    write_report(
+        results,
+        names=Names(model_macros=dict(config.model_macros), method_macros=dict(config.method_macros)),
+        rq2_groups=[list(group) for group in config.rq2_groups],
+        significance_level=1 - config.confidence,
+        paper_macros=Path(config.paper_macros),
+        report_dir=report_dir,
     )
-    for measure, label in [
-        ('mean_steps', 'steps per task'),
-        ('mean_malformed_tool_calls', 'malformed tool calls per task'),
-        ('mean_repeated_actions', 'repeated actions per task'),
-        ('mean_output_tokens', 'output tokens per task'),
-        ('mean_model_s', 'model time per task (s)'),
-    ]:
-        plot_against_bits(swe, score=measure, label=label, path=report_dir / f'rq3_{measure.removeprefix("mean_")}.png')
     print(f'Report in {report_dir}')
+
+
+def write_report(
+    results: pd.DataFrame,
+    *,
+    names: Names,
+    rq2_groups: list[list[str]],
+    significance_level: float,
+    paper_macros: Path,
+    report_dir: Path,
+) -> None:
+    """Write the four tables and the figure the paper inputs.
+
+    Args:
+        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
+        names: The macros that display each base model and method, and their order.
+        rq2_groups: The variant names of each group of similar memory compared for RQ2.
+        significance_level: The McNemar p-value under which flips are marked significant.
+        paper_macros: The paper's macro definitions, read by LaTeX to measure the figure's text.
+        report_dir: The directory written to.
+    """
+    tables = {
+        'table_fidelity.tex': fidelity_table(results, names=names, rq2_groups=rq2_groups),
+        'table_livecodebench.tex': livecodebench_table(results, names=names, significance_level=significance_level),
+        'table_swe_bench.tex': swe_bench_table(results, names=names, significance_level=significance_level),
+        'table_workflow.tex': workflow_table(results, names=names),
+    }
+    for file_name, table in tables.items():
+        (report_dir / file_name).write_text(table)
+    plot_scores_against_memory(results, names=names, macros_path=paper_macros, path=report_dir / 'figure_memory.pgf')
 
 
 def _read_fidelity(run_dir: Path) -> pd.DataFrame:
     """Read a fidelity run's comparisons and average them into one row."""
     return pd.DataFrame([asdict(SequenceComparisons.load(run_dir / SequenceComparisons.FILE_NAME).fidelity())])
-
-
-def _rq2_pairs(
-    results: pd.DataFrame, *, memory: pd.DataFrame, pairs: list[tuple[str, str]], score: str
-) -> pd.DataFrame:
-    """Set each larger quantized model against a smaller model at higher precision with a similar footprint.
-
-    Args:
-        results: One row per variant with a `score` column, such as a benchmark summary.
-        memory: One row per variant with `weight_gib` and `cache_gib`.
-        pairs: The variant names of each pair, the larger model first.
-        score: The column compared.
-
-    Returns:
-        pd.DataFrame: One row per pair, with both scores and both memory totals.
-    """
-    totals = memory.set_index('variant').eval('total_gib = weight_gib + cache_gib')['total_gib']
-    scores = results.set_index('variant')[score]
-    return pd.DataFrame(
-        [
-            {
-                'larger': larger,
-                'smaller': smaller,
-                f'larger_{score}': scores.get(larger, math.nan),
-                f'smaller_{score}': scores.get(smaller, math.nan),
-                'larger_total_gib': totals.get(larger, math.nan),
-                'smaller_total_gib': totals.get(smaller, math.nan),
-            }
-            for larger, smaller in pairs
-        ]
-    )
 
 
 if __name__ == '__main__':
