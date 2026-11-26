@@ -6,8 +6,8 @@ from typing import Any
 
 import pandas as pd
 
-from quantcoder.parquet import ParquetTable
 from quantcoder.serving.request_log import prompt_key
+from quantcoder.tables import ParquetTable
 
 
 class Trajectories(ParquetTable):

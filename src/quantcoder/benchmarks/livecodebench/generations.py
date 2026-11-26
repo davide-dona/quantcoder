@@ -1,4 +1,4 @@
-from quantcoder.parquet import ParquetTable
+from quantcoder.tables import ParquetTable
 
 
 class Generations(ParquetTable):

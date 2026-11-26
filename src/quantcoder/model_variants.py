@@ -15,7 +15,7 @@ class WeightSource:
 
 @dataclass(frozen=True, slots=True)
 class ModelVariant:
-    """A model variant, which is a base model with a quantization method and precision applied to it."""
+    """One base model at one quantization method and precision."""
 
     IDENTITY_COLUMNS = {
         'variant': 'string',

@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from compressed_tensors.offload import set_onload_device
 from datasets import Dataset
+from hydra.core.config_store import ConfigStore
 from hydra.utils import instantiate
 from llmcompressor import oneshot
 from llmcompressor.utils import load_context
@@ -17,7 +18,6 @@ from quantcoder.config import (
     CalibrationDataConfig,
     ModelConfig,
     QuantizationConfig,
-    store_stage_schema,
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
@@ -34,7 +34,7 @@ class QuantizeConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('quantize_schema', QuantizeConfig)
+ConfigStore.instance().store(name='quantize_schema', node=QuantizeConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/quantize')

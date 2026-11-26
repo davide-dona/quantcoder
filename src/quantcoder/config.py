@@ -1,7 +1,6 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
 
@@ -101,13 +100,3 @@ class AgentConfig:
     max_input_tokens: int = 57344
     max_output_tokens: int = 8192
     num_workers: int = 8
-
-
-def store_stage_schema(name: str, node: type) -> None:
-    """Register a stage's schema so that its YAML config can list it first in its defaults.
-
-    Args:
-        name: The name the YAML config lists, such as `quantize_schema`.
-        node: The stage's schema dataclass.
-    """
-    ConfigStore.instance().store(name=name, node=node)

@@ -2,9 +2,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import hydra
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 
-from quantcoder.config import HfRepoConfig, ModelConfig, QuantizationConfig, store_stage_schema
+from quantcoder.config import HfRepoConfig, ModelConfig, QuantizationConfig
 from quantcoder.hub import publish_variant
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, read_run_record, write_json, write_run_record
@@ -18,7 +19,7 @@ class UploadConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('upload_schema', UploadConfig)
+ConfigStore.instance().store(name='upload_schema', node=UploadConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/upload')

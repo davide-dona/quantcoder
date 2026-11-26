@@ -5,6 +5,7 @@ from pathlib import Path
 import hydra
 import pandas as pd
 import torch
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 from transformers import (
     AutoModelForImageTextToText,
@@ -20,7 +21,6 @@ from quantcoder.config import (
     HfRepoConfig,
     ModelConfig,
     QuantizationConfig,
-    store_stage_schema,
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
@@ -44,7 +44,7 @@ class FidelityConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('fidelity_schema', FidelityConfig)
+ConfigStore.instance().store(name='fidelity_schema', node=FidelityConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/fidelity')

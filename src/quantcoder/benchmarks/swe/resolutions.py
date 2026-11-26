@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from quantcoder.parquet import ParquetTable
+from quantcoder.tables import ParquetTable
 
 # The run report's id lists, in the order a task is looked up: a task is in exactly one.
 _OUTCOMES = {

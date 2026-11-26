@@ -2,7 +2,7 @@ import math
 from dataclasses import dataclass
 from typing import ClassVar
 
-from quantcoder.parquet import ParquetTable
+from quantcoder.tables import ParquetTable
 
 
 @dataclass(frozen=True, slots=True)

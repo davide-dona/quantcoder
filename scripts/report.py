@@ -3,22 +3,22 @@ from pathlib import Path
 
 import hydra
 import pandas as pd
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
-from quantcoder.baseline import differences_to_baseline, flips_against_baseline
 from quantcoder.benchmarks.fidelity.sequences import Fidelity, SequenceComparisons
 from quantcoder.benchmarks.livecodebench import summary as livecodebench_summary
 from quantcoder.benchmarks.livecodebench.generations import Generations
 from quantcoder.benchmarks.swe import summary as swe_summary
 from quantcoder.benchmarks.swe.resolutions import Resolutions
 from quantcoder.benchmarks.swe.trajectories import Trajectories
-from quantcoder.config import store_stage_schema
 from quantcoder.model_variants import ModelVariant
+from quantcoder.report.baseline import differences_to_baseline, flips_against_baseline
 from quantcoder.report.figures import plot_scores_against_memory
 from quantcoder.report.results import variant_results
 from quantcoder.report.tables import fidelity_table, livecodebench_table, swe_bench_table, workflow_table
 from quantcoder.runs import collect_runs, finished_runs
-from quantcoder.serving.memory import MemoryFootprint
+from quantcoder.serving.memory_footprint import MemoryFootprint
 from quantcoder.serving.request_log import RequestLog
 
 # The pass@k columns of the LiveCodeBench table.
@@ -38,7 +38,7 @@ class ReportConfig:
     report_dir: str = MISSING
 
 
-store_stage_schema('report_schema', ReportConfig)
+ConfigStore.instance().store(name='report_schema', node=ReportConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/report')
@@ -77,7 +77,7 @@ def main(config: ReportConfig) -> None:
     serve_runs = finished_runs(root / 'serve')
     requests = collect_runs(
         [run for run in serve_runs if (run / RequestLog.FILE_NAME).exists()],
-        read=lambda run: RequestLog.from_jsonl(run / RequestLog.FILE_NAME).frame,
+        read=lambda run: RequestLog.load(run / RequestLog.FILE_NAME).frame,
         columns=RequestLog.COLUMNS,
         identity_columns=variant_columns | {'session': 'string'},
     )

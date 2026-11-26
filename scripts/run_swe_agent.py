@@ -6,11 +6,12 @@ from pathlib import Path
 
 import hydra
 import yaml
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 
 from quantcoder.benchmarks.swe.agent import agent_overrides, checkout_environment, run_batch_command
 from quantcoder.benchmarks.swe.trajectories import Trajectories, parse_trajectories
-from quantcoder.config import AgentConfig, ModelConfig, QuantizationConfig, ServingConfig, store_stage_schema
+from quantcoder.config import AgentConfig, ModelConfig, QuantizationConfig, ServingConfig
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import resume_run, write_run_record
 
@@ -28,7 +29,7 @@ class RunSweAgentConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('swe_agent_schema', RunSweAgentConfig)
+ConfigStore.instance().store(name='swe_agent_schema', node=RunSweAgentConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/swe_agent')

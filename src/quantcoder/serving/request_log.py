@@ -4,21 +4,18 @@ import os
 import time
 from collections.abc import Awaitable, Callable, MutableMapping
 from pathlib import Path
-from typing import Any, Self
+from typing import Any
 
-import pandas as pd
-
-from quantcoder.parquet import ParquetTable
+from quantcoder.tables import JsonlTable
 
 _PATH_ENV = 'QUANTCODER_REQUEST_LOG'
 
 
-class RequestLog(ParquetTable):
+class RequestLog(JsonlTable):
     """The chat completions one server answered, one row per request.
 
-    The server writes it as JSONL rather than Parquet: `RequestLogMiddleware` appends a
-    line per request from inside the vLLM process, which is stopped with SIGTERM, so every
-    line written before that stays readable.
+    `RequestLogMiddleware` appends each row from inside the vLLM process, which is stopped
+    with SIGTERM, so the table is JSONL: every row written before that stays readable.
     """
 
     FILE_NAME = 'requests.jsonl'
@@ -35,34 +32,20 @@ class RequestLog(ParquetTable):
         'num_tool_calls': 'Int64',  # in the first choice
     }
 
-    @classmethod
-    def from_jsonl(cls, path: Path) -> Self:
-        """Read the log a server wrote.
-
-        Args:
-            path: The JSONL file of `RequestLogMiddleware`.
-
-        Returns:
-            Self: The log.
-        """
-        rows = [json.loads(line) for line in path.read_text().splitlines() if line]
-        return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
-
 
 class RequestLogMiddleware:
-    """ASGI middleware that appends a `RequestLog` row for every chat completion to a JSONL file.
+    """ASGI middleware that appends a row to a JSONL file for every chat completion.
 
-    vLLM loads it with `--middleware quantcoder.serving.request_log.RequestLogMiddleware` and builds it
-    with the app as its only argument, so the file is named by an environment variable, which
-    `environment` sets. Only non-streaming responses carry their usage in the body.
+    vLLM builds it with the app as its only argument, so the file comes from an environment
+    variable. Only non-streaming responses carry their token usage.
     """
 
     @staticmethod
     def environment(path: Path) -> dict[str, str]:
-        """Return the environment variables that make a server started with them log to `path`.
+        """Return the environment variables that make the middleware log to `path`.
 
         Args:
-            path: The JSONL file the middleware appends to.
+            path: The JSONL file to append to.
 
         Returns:
             dict[str, str]: The variables to add to the server's environment.
@@ -84,7 +67,7 @@ class RequestLogMiddleware:
         receive: Callable[[], Awaitable[MutableMapping[str, Any]]],
         send: Callable[[MutableMapping[str, Any]], Awaitable[None]],
     ) -> None:
-        """Pass the request through and log it with its response.
+        """Pass the request through and log it.
 
         Args:
             scope: The ASGI connection scope.
@@ -125,11 +108,7 @@ class RequestLogMiddleware:
 
 
 def prompt_key(messages: list[dict[str, Any]]) -> str | None:
-    """Return a short hash of the first user message of a conversation.
-
-    An agent sends the task in its first user message and resends it with every request,
-    so the hash ties each request to its task. Content split into parts is joined first,
-    since clients may send the same text either way.
+    """Return a short hash of the first user message, which identifies an agent's task.
 
     Args:
         messages: The conversation, as chat completion messages.

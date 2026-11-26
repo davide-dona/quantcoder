@@ -7,6 +7,7 @@ from pathlib import Path
 
 import hydra
 from huggingface_hub import snapshot_download
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 from openai import OpenAI
 
@@ -19,11 +20,10 @@ from quantcoder.config import (
     ModelConfig,
     QuantizationConfig,
     ServingConfig,
-    store_stage_schema,
 )
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_json, write_run_record
-from quantcoder.serving.vllm import base_url
+from quantcoder.serving.server import base_url
 
 
 @dataclass
@@ -42,7 +42,7 @@ class RunLiveCodeBenchConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('livecodebench_schema', RunLiveCodeBenchConfig)
+ConfigStore.instance().store(name='livecodebench_schema', node=RunLiveCodeBenchConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/livecodebench')

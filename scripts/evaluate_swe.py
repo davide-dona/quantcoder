@@ -5,10 +5,11 @@ from importlib.metadata import version
 from pathlib import Path
 
 import hydra
+from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 
 from quantcoder.benchmarks.swe.resolutions import Resolutions, read_run_report
-from quantcoder.config import ModelConfig, QuantizationConfig, store_stage_schema
+from quantcoder.config import ModelConfig, QuantizationConfig
 from quantcoder.model_variants import ModelVariant
 from quantcoder.runs import open_run, write_run_record
 
@@ -24,7 +25,7 @@ class EvaluateSweConfig:
     output_root: str = 'outputs'
 
 
-store_stage_schema('evaluate_swe_schema', EvaluateSweConfig)
+ConfigStore.instance().store(name='evaluate_swe_schema', node=EvaluateSweConfig)
 
 
 @hydra.main(version_base=None, config_path='../configs', config_name='stages/evaluate_swe')
