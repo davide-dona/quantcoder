@@ -2,8 +2,6 @@ import pandas as pd
 
 from quantcoder.model_variants import ModelVariant
 
-_IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
-
 # Every number the tables and the figure show, one row per variant. Shares are fractions,
 # and a value measured against the BF16 baseline is NaN on the baseline's own row.
 VARIANT_RESULTS_COLUMNS = ModelVariant.IDENTITY_COLUMNS | {
@@ -47,8 +45,7 @@ def variant_results(
 ) -> pd.DataFrame:
     """Gather every reported number of every variant into one row.
 
-    A variant appears if any benchmark or fidelity run has it, and the values of the runs it
-    is missing are NaN.
+    The values measured against the BF16 baseline are NaN on the baseline's own row.
 
     Args:
         memory: One row per variant with `variant`, `weight_gib` and `cache_gib`.
@@ -61,9 +58,7 @@ def variant_results(
     Returns:
         pd.DataFrame: One row per variant with the columns of `VARIANT_RESULTS_COLUMNS`.
     """
-    identities = pd.concat(
-        [frame[_IDENTITY_COLUMNS] for frame in (livecodebench, swe_bench, fidelity)], ignore_index=True
-    ).drop_duplicates('variant')
+    identities = livecodebench[list(ModelVariant.IDENTITY_COLUMNS)]
     measures = [
         memory.assign(total_gib=memory['weight_gib'] + memory['cache_gib'])[['variant', 'weight_gib', 'total_gib']],
         _fidelity_measures(identities=identities, fidelity=fidelity),

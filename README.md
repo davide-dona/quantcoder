@@ -26,7 +26,7 @@ done
 | SWE-agent | `run_swe_agent.py` | `swe` | Docker machine, tunnel to the server |
 | SWE-bench harness | `evaluate_swe.py` | `swe` | Docker machine |
 | KL divergence | `fidelity.py` | `quantize` | A100 64GB, 2 or 4 GPUs |
-| Paper tables and figure | `report.py` | any, with pdflatex | anywhere, given the paper's `macros.tex` as `paper_macros` |
+| Paper tables and figure | `report.py` | any | anywhere |
 
 For example, to serve a variant and run both LiveCodeBench runs against it:
 
