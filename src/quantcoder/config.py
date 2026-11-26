@@ -87,6 +87,8 @@ class LiveCodeBenchConfig:
     hf_id: str = MISSING
     revision: str = MISSING
     release_version: str = MISSING
+    start_date: str = MISSING
+    end_date: str = MISSING
 
 
 @dataclass

@@ -53,10 +53,10 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 ### LiveCodeBench
 
-- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
+- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`, keeping only problems with a contest date from 2025-02-01 to 2025-05-01 (131 problems). This is the window Qwen labels "LiveCodeBench v6 (25.02-25.05)" on its Qwen3 2507 model cards; the Qwen3.5 model cards, blog and Qwen3.5-Omni report name only "LiveCodeBench v6" with no dates, so we assume they kept it. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
 - Each problem is a single turn with no tools, so the runs give code and token counts but no tool calls.
 - pass@k: 10 samples per problem, reporting pass@1 and pass@5 with the unbiased estimator.
-- Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
+- Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, so the window in practice covers 2025-02-01 to 2025-04-06, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
 ### SWE-bench with SWE-agent
 

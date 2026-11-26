@@ -1,6 +1,7 @@
 import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 
@@ -60,7 +61,12 @@ def main(config: RunLiveCodeBenchConfig) -> None:
             allow_patterns='*.jsonl',
         )
     )
-    problems = load_problems(dataset_dir=dataset_dir, release_version=config.livecodebench.release_version)
+    problems = load_problems(
+        dataset_dir=dataset_dir,
+        release_version=config.livecodebench.release_version,
+        start_date=date.fromisoformat(config.livecodebench.start_date),
+        end_date=date.fromisoformat(config.livecodebench.end_date),
+    )
     client = OpenAI(
         base_url=base_url(config.serving.vllm), api_key='EMPTY', timeout=config.request_timeout_s, max_retries=5
     )
