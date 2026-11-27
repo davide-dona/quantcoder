@@ -1,19 +1,12 @@
-from typing import NamedTuple
-
 import numpy as np
 from datasets import Dataset, load_dataset
 from transformers import PreTrainedTokenizerBase
 
 
-class CalibrationSplit(NamedTuple):
-    calibration_pool: Dataset
-    heldout: Dataset
-
-
-def load_and_split(
+def calibration_pool(
     *, hf_id: str, revision: str, split_seed: int, heldout_size: int
-) -> CalibrationSplit:
-    """Load the calibration data, coding problems with solutions, and split it into two disjoint parts.
+) -> Dataset:
+    """Load the rows of the corpus that calibration samples are drawn from.
 
     Args:
         hf_id: The dataset's Hub id.
@@ -22,9 +15,41 @@ def load_and_split(
         heldout_size: The number of rows held out.
 
     Returns:
-        CalibrationSplit: The calibration pool and the held-out rows.
+        Dataset: Every row that is not held out.
     """
-    # Load the dataset and check it has the expected columns.
+    rows = _load_shuffled(hf_id=hf_id, revision=revision, split_seed=split_seed)
+    return rows.select(range(len(rows) - heldout_size))
+
+
+def heldout_rows(
+    *, hf_id: str, revision: str, split_seed: int, heldout_size: int
+) -> Dataset:
+    """Load the rows of the corpus that are never used for calibration.
+
+    Args:
+        hf_id: The dataset's Hub id.
+        revision: The pinned dataset commit.
+        split_seed: The seed of the shuffle that decides which rows are held out.
+        heldout_size: The number of rows held out.
+
+    Returns:
+        Dataset: The held-out rows.
+    """
+    rows = _load_shuffled(hf_id=hf_id, revision=revision, split_seed=split_seed)
+    return rows.select(range(len(rows) - heldout_size, len(rows)))
+
+
+def _load_shuffled(*, hf_id: str, revision: str, split_seed: int) -> Dataset:
+    """Load the corpus of coding problems with solutions, number its rows, and shuffle them.
+
+    Args:
+        hf_id: The dataset's Hub id.
+        revision: The pinned dataset commit.
+        split_seed: The seed of the shuffle.
+
+    Returns:
+        Dataset: Every row with its `row_id`, in shuffled order.
+    """
     rows = load_dataset(hf_id, revision=revision, split="train")
     missing = {"problem", "solution"} - set(rows.column_names)
     if missing:
@@ -32,12 +57,7 @@ def load_and_split(
             f"{hf_id} has no column {sorted(missing)}, found {rows.column_names}"
         )
     rows = rows.add_column("row_id", list(range(len(rows))))
-    # Shuffle the rows and split them into a calibration pool and held-out rows.
-    order = np.random.default_rng(split_seed).permutation(len(rows))
-    return CalibrationSplit(
-        calibration_pool=rows.select(order[:-heldout_size]),
-        heldout=rows.select(order[-heldout_size:]),
-    )
+    return rows.select(np.random.default_rng(split_seed).permutation(len(rows)))
 
 
 def sample_rows(
@@ -46,7 +66,7 @@ def sample_rows(
     """Sample a number of rows from the calibration pool, without replacement.
 
     Args:
-        pool: The calibration pool of `load_and_split`.
+        pool: The rows of `calibration_pool`.
         num_samples: The number of rows sampled.
         generator: The random generator the rows are sampled with.
 

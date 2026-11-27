@@ -17,14 +17,14 @@ from transformers import (
 from quantcoder.benchmarks.fidelity.comparison import compare_on_sequence
 from quantcoder.benchmarks.fidelity.sequences import SequenceComparisons
 from quantcoder.config import (
-    CalibrationDataConfig,
+    CorpusConfig,
     HfRepoConfig,
     ModelConfig,
     QuantizationConfig,
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.quantization.calibration_data import encode_rows, load_and_split
+from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.runs import open_run, write_json, write_run_record
 
 
@@ -33,7 +33,7 @@ class FidelityConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
-    calibration_data: CalibrationDataConfig = MISSING
+    corpus: CorpusConfig = MISSING
     num_sequences: int = 256
     max_seq_length: int = 2048
     enable_thinking: bool = False
@@ -63,13 +63,12 @@ def main(config: FidelityConfig) -> None:
         model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id)
     )
     tokenizer = AutoTokenizer.from_pretrained(reference_dir)
-    split = load_and_split(
-        hf_id=config.calibration_data.hf_id,
-        revision=config.calibration_data.revision,
-        split_seed=config.calibration_data.split_seed,
-        heldout_size=config.calibration_data.heldout_size,
-    )
-    rows = split.heldout.select(range(config.num_sequences))
+    rows = heldout_rows(
+        hf_id=config.corpus.hf_id,
+        revision=config.corpus.revision,
+        split_seed=config.corpus.split_seed,
+        heldout_size=config.corpus.heldout_size,
+    ).select(range(config.num_sequences))
     sequences = encode_rows(
         rows,
         tokenizer=tokenizer,

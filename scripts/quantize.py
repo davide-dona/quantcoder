@@ -14,18 +14,10 @@ from llmcompressor.utils import load_context
 from omegaconf import MISSING, OmegaConf
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
-from quantcoder.config import (
-    CalibrationDataConfig,
-    ModelConfig,
-    QuantizationConfig,
-)
+from quantcoder.config import CorpusConfig, ModelConfig, QuantizationConfig
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.quantization.calibration_data import (
-    sample_rows,
-    encode_rows,
-    load_and_split,
-)
+from quantcoder.corpus import calibration_pool, encode_rows, sample_rows
 from quantcoder.runs import open_run, write_json, write_run_record
 
 
@@ -33,7 +25,11 @@ from quantcoder.runs import open_run, write_json, write_run_record
 class QuantizeConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    calibration_data: CalibrationDataConfig = MISSING
+    corpus: CorpusConfig = MISSING
+    # Every quantization method calibrates on the same samples, in the same order, at the same length.
+    num_samples: int = 256
+    max_seq_length: int = 2048
+    sample_seed: int = 0
     enable_thinking: bool = False
     output_root: str = "outputs"
 
@@ -53,22 +49,22 @@ def main(config: QuantizeConfig) -> None:
         print(f"Already complete, skipping: {run_dir}")
         return
 
-    torch.manual_seed(config.calibration_data.sample_seed)
-    generator = np.random.default_rng(config.calibration_data.sample_seed)
+    torch.manual_seed(config.sample_seed)
+    generator = np.random.default_rng(config.sample_seed)
     base_dir = download_weights(
         WeightSource(repo_id=config.model.hf_id, revision=config.model.revision)
     )
     processor = AutoProcessor.from_pretrained(base_dir)
 
-    split = load_and_split(
-        hf_id=config.calibration_data.hf_id,
-        revision=config.calibration_data.revision,
-        split_seed=config.calibration_data.split_seed,
-        heldout_size=config.calibration_data.heldout_size,
+    pool = calibration_pool(
+        hf_id=config.corpus.hf_id,
+        revision=config.corpus.revision,
+        split_seed=config.corpus.split_seed,
+        heldout_size=config.corpus.heldout_size,
     )
     calibration_rows = sample_rows(
-        split.calibration_pool,
-        num_samples=config.calibration_data.num_samples,
+        pool,
+        num_samples=config.num_samples,
         generator=generator,
     )
     calibration_set = Dataset.from_dict(
@@ -76,7 +72,7 @@ def main(config: QuantizeConfig) -> None:
             "input_ids": encode_rows(
                 calibration_rows,
                 tokenizer=processor.tokenizer,
-                max_seq_length=config.calibration_data.max_seq_length,
+                max_seq_length=config.max_seq_length,
                 enable_thinking=config.enable_thinking,
             )
         }
@@ -108,8 +104,8 @@ def main(config: QuantizeConfig) -> None:
             processor=processor,
             recipe=instantiate(config.quantization.method.recipe, _convert_="all"),
             dataset=calibration_set,
-            num_calibration_samples=config.calibration_data.num_samples,
-            max_seq_length=config.calibration_data.max_seq_length,
+            num_calibration_samples=config.num_samples,
+            max_seq_length=config.max_seq_length,
             shuffle_calibration_samples=False,
         )
         seconds = time.perf_counter() - start

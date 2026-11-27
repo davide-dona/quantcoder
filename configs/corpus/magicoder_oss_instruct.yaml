@@ -5,7 +5,3 @@ revision: 5f839b1f368a76b161028bb9edff055db34022b2
 # and which are reserved for the KL divergence. Changing either invalidates both.
 split_seed: 0
 heldout_size: 2000
-# Every quantization method calibrates on the same samples, in the same order, at the same length.
-num_samples: 256
-max_seq_length: 2048
-sample_seed: 0

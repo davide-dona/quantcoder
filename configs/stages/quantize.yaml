@@ -6,5 +6,5 @@ defaults:
   - /quantization/method: ???
   - /quantization/precision: ???
   - /quantization/layers
-  - /calibration_data: magicoder_oss_instruct
+  - /corpus: magicoder_oss_instruct
   - _self_

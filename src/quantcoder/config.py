@@ -36,15 +36,12 @@ class QuantizationConfig:
 
 
 @dataclass
-class CalibrationDataConfig:
+class CorpusConfig:
     name: str = MISSING
     hf_id: str = MISSING
     revision: str = MISSING
     split_seed: int = MISSING
     heldout_size: int = MISSING
-    num_samples: int = MISSING
-    max_seq_length: int = MISSING
-    sample_seed: int = MISSING
 
 
 @dataclass

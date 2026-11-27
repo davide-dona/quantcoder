@@ -7,5 +7,5 @@ defaults:
   - /quantization/precision: ???
   - /quantization/layers
   - /hf_repo: quantcoder
-  - /calibration_data: magicoder_oss_instruct
+  - /corpus: magicoder_oss_instruct
   - _self_
