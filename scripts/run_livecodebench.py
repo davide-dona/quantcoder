@@ -119,10 +119,7 @@ def main(config: RunLiveCodeBenchConfig) -> None:
         generations.save(work_dir / Generations.FILE_NAME)
         write_json(
             work_dir / "summary.json",
-            {
-                "answering_seconds": answering_seconds,
-                "pass_rate": float(generations.frame["passed"].mean()),
-            },
+            {"answering_seconds": answering_seconds},
         )
 
     print(f"Share of passing answers: {generations.frame['passed'].mean():.3f}")

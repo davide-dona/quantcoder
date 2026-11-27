@@ -1,9 +1,9 @@
 import time
-from dataclasses import asdict, dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import hydra
-import pandas as pd
 import torch
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
@@ -14,8 +14,9 @@ from transformers import (
     PreTrainedModel,
 )
 
-from quantcoder.benchmarks.fidelity.comparison import compare_on_sequence
-from quantcoder.benchmarks.fidelity.sequences import SequenceComparisons
+from quantcoder.benchmarks.fidelity import summary as fidelity_summary
+from quantcoder.benchmarks.fidelity.next_token import compare_next_tokens
+from quantcoder.benchmarks.fidelity.sequences import Sequences
 from quantcoder.config import (
     CorpusConfig,
     HfRepoConfig,
@@ -25,7 +26,7 @@ from quantcoder.config import (
 from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.runs import open_run, write_json, write_run_record
+from quantcoder.runs import open_run, write_run_record
 
 
 @dataclass
@@ -69,7 +70,7 @@ def main(config: FidelityConfig) -> None:
         split_seed=config.corpus.split_seed,
         heldout_size=config.corpus.heldout_size,
     ).select(range(config.num_sequences))
-    sequences = encode_rows(
+    input_ids = encode_rows(
         rows,
         tokenizer=tokenizer,
         max_seq_length=config.max_seq_length,
@@ -102,29 +103,41 @@ def main(config: FidelityConfig) -> None:
         )
 
         print(
-            f"Comparing {model_variant.name} with BF16 on {len(sequences)} held-out sequences"
+            f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
         )
-        start = time.perf_counter()
-        results = []
-        for row_id, input_ids in zip(rows["row_id"], sequences, strict=True):
-            sums = compare_on_sequence(
-                reference=reference, candidate=candidate, input_ids=input_ids
-            )
-            results.append({"row_id": row_id, **sums._asdict()})
-            if len(results) % 64 == 0:
-                print(
-                    f"  {len(results)}/{len(sequences)} sequences  {time.perf_counter() - start:.0f}s",
-                    flush=True,
-                )
-        comparisons = SequenceComparisons(pd.DataFrame(results))
-        comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
-        fidelity = comparisons.fidelity()
-        write_json(work_dir / "summary.json", asdict(fidelity))
+        sequences = compare_next_tokens(
+            reference=reference,
+            candidate=candidate,
+            row_ids=list(rows["row_id"]),
+            input_ids=input_ids,
+            on_sequence=_progress(total=len(input_ids), every=64),
+        )
+        sequences.save(work_dir / Sequences.FILE_NAME)
 
+    fidelity = fidelity_summary.summarize(
+        sequences.frame.assign(**model_variant.identity())
+    ).iloc[0]
     print(
-        f"KL {fidelity.kl_divergence:.4f} nats/token, top-1 agreement {fidelity.top1_agreement:.3f}"
+        f"KL {fidelity['kl_divergence']:.4f} nats/token, top-1 agreement {fidelity['top1_agreement']:.3f}"
     )
     print(f"Run directory: {run_dir}")
+
+
+def _progress(*, total: int, every: int) -> Callable[[], None]:
+    """Return a callback that prints progress every `every` sequences."""
+    start = time.perf_counter()
+    done = 0
+
+    def on_sequence() -> None:
+        nonlocal done
+        done += 1
+        if done % every == 0 or done == total:
+            print(
+                f"  {done}/{total} sequences  {time.perf_counter() - start:.0f}s",
+                flush=True,
+            )
+
+    return on_sequence
 
 
 def _load(

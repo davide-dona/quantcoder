@@ -19,7 +19,7 @@ _WORKFLOW_COLUMNS = [
 
 
 def summarize(
-    resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: pd.DataFrame
+    *, resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: pd.DataFrame
 ) -> pd.DataFrame:
     """Summarize the SWE-bench runs, one row per variant.
 

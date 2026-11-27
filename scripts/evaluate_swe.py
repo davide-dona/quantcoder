@@ -1,5 +1,4 @@
 import subprocess
-import sys
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -8,6 +7,7 @@ import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 
+from quantcoder.benchmarks.swe.harness import report_path, run_evaluation_command
 from quantcoder.benchmarks.swe.resolutions import Resolutions, read_run_report
 from quantcoder.config import ModelConfig, QuantizationConfig
 from quantcoder.model_variants import ModelVariant
@@ -54,30 +54,20 @@ def main(config: EvaluateSweConfig) -> None:
             environment={"swebench_version": version("swebench")},
         )
         print(f"Evaluating the patches of {model_variant.name}")
-        # The harness writes its logs and report under the working directory.
         subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "swebench.harness.run_evaluation",
-                "--dataset_name",
-                config.dataset_name,
-                "--split",
-                config.split,
-                "--predictions_path",
-                str(predictions_path),
-                "--max_workers",
-                str(config.max_workers),
-                "--timeout",
-                str(config.timeout_s),
-                "--run_id",
-                model_variant.name,
-            ],
+            run_evaluation_command(
+                dataset_name=config.dataset_name,
+                split=config.split,
+                predictions_path=predictions_path,
+                max_workers=config.max_workers,
+                timeout_s=config.timeout_s,
+                run_id=model_variant.name,
+            ),
             check=True,
             cwd=work_dir,
         )
         resolutions = read_run_report(
-            work_dir / "logs" / "evaluation" / model_variant.name / "results.json"
+            report_path(work_dir=work_dir, run_id=model_variant.name)
         )
         resolutions.save(work_dir / Resolutions.FILE_NAME)
 

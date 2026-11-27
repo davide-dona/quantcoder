@@ -6,7 +6,8 @@ import pandas as pd
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
-from quantcoder.benchmarks.fidelity.sequences import Fidelity, SequenceComparisons
+from quantcoder.benchmarks.fidelity import summary as fidelity_summary
+from quantcoder.benchmarks.fidelity.sequences import Sequences
 from quantcoder.benchmarks.livecodebench import summary as livecodebench_summary
 from quantcoder.benchmarks.livecodebench.generations import Generations
 from quantcoder.benchmarks.swe import summary as swe_summary
@@ -71,18 +72,10 @@ def main(config: ReportConfig) -> None:
         columns=Trajectories.COLUMNS,
         identity_columns=variant_columns,
     )
-    fidelity = collect_runs(
+    sequences = collect_runs(
         finished_runs(root / "fidelity"),
-        read=lambda run: pd.DataFrame(
-            [
-                asdict(
-                    SequenceComparisons.load(
-                        run / SequenceComparisons.FILE_NAME
-                    ).fidelity()
-                )
-            ]
-        ),
-        columns=Fidelity.COLUMNS,
+        read=lambda run: Sequences.load(run / Sequences.FILE_NAME).frame,
+        columns=Sequences.COLUMNS,
         identity_columns=variant_columns,
     )
     serve_runs = finished_runs(root / "serve")
@@ -120,7 +113,9 @@ def main(config: ReportConfig) -> None:
         how="left",
     )
     swe_bench = swe_summary.summarize(
-        resolutions, trajectories, requests[requests["session"] == "swe_agent"]
+        resolutions=resolutions,
+        trajectories=trajectories,
+        requests=requests[requests["session"] == "swe_agent"],
     ).merge(
         differences_to_baseline(
             resolutions, task_column="instance_id", value_column="resolved", **bootstrap
@@ -130,7 +125,7 @@ def main(config: ReportConfig) -> None:
     )
     results = variant_results(
         memory=memory,
-        fidelity=fidelity,
+        fidelity=fidelity_summary.summarize(sequences),
         livecodebench=livecodebench,
         livecodebench_flips=flips_against_baseline(
             greedy, task_column="question_id", passed_column="passed"
