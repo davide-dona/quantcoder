@@ -8,5 +8,5 @@ defaults:
   - /quantization/layers
   - /serving/vllm
   - /serving/decoding: qwen_nonthinking
-  - /livecodebench: release_v6
+  - /livecodebench_problems@problems: release_v6
   - _self_

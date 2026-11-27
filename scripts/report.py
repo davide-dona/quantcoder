@@ -61,7 +61,7 @@ def main(config: ReportConfig) -> None:
         identity_columns=variant_columns | {"decoding": "string"},
     )
     resolutions = collect_runs(
-        finished_runs(root / "evaluate_swe"),
+        finished_runs(root / "swe_harness"),
         read=lambda run: Resolutions.load(run / Resolutions.FILE_NAME).frame,
         columns=Resolutions.COLUMNS,
         identity_columns=variant_columns,

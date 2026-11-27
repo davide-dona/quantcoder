@@ -16,7 +16,7 @@ from quantcoder.benchmarks.livecodebench.grading import grade_answers
 from quantcoder.benchmarks.livecodebench.problems import load_problems
 from quantcoder.benchmarks.livecodebench.sampling import sample_answers
 from quantcoder.config import (
-    LiveCodeBenchConfig,
+    LiveCodeBenchProblemsConfig,
     ModelConfig,
     QuantizationConfig,
     ServingConfig,
@@ -27,11 +27,11 @@ from quantcoder.serving.server import base_url
 
 
 @dataclass
-class RunLiveCodeBenchConfig:
+class LiveCodeBenchConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     serving: ServingConfig = MISSING
-    livecodebench: LiveCodeBenchConfig = MISSING
+    problems: LiveCodeBenchProblemsConfig = MISSING
     num_samples: int = 10
     max_tokens: int = 8192
     seed: int = 0
@@ -42,13 +42,13 @@ class RunLiveCodeBenchConfig:
     output_root: str = "outputs"
 
 
-ConfigStore.instance().store(name="livecodebench_schema", node=RunLiveCodeBenchConfig)
+ConfigStore.instance().store(name="livecodebench_schema", node=LiveCodeBenchConfig)
 
 
 @hydra.main(
     version_base=None, config_path="../configs", config_name="stages/livecodebench"
 )
-def main(config: RunLiveCodeBenchConfig) -> None:
+def main(config: LiveCodeBenchConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     run_dir = (
         Path(config.output_root)
@@ -62,17 +62,17 @@ def main(config: RunLiveCodeBenchConfig) -> None:
 
     dataset_dir = Path(
         snapshot_download(
-            config.livecodebench.hf_id,
+            config.problems.hf_id,
             repo_type="dataset",
-            revision=config.livecodebench.revision,
+            revision=config.problems.revision,
             allow_patterns="*.jsonl",
         )
     )
     problems = load_problems(
         dataset_dir=dataset_dir,
-        release_version=config.livecodebench.release_version,
-        start_date=date.fromisoformat(config.livecodebench.start_date),
-        end_date=date.fromisoformat(config.livecodebench.end_date),
+        release_version=config.problems.release_version,
+        start_date=date.fromisoformat(config.problems.start_date),
+        end_date=date.fromisoformat(config.problems.end_date),
     )
     client = OpenAI(
         base_url=base_url(config.serving.vllm),

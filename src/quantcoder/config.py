@@ -79,7 +79,7 @@ class ServingConfig:
 
 
 @dataclass
-class LiveCodeBenchConfig:
+class LiveCodeBenchProblemsConfig:
     hf_id: str = MISSING
     revision: str = MISSING
     release_version: str = MISSING

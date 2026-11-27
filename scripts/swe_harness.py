@@ -15,7 +15,7 @@ from quantcoder.runs import open_run, write_run_record
 
 
 @dataclass
-class EvaluateSweConfig:
+class SweHarnessConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     dataset_name: str = "princeton-nlp/SWE-bench_Verified"
@@ -25,13 +25,13 @@ class EvaluateSweConfig:
     output_root: str = "outputs"
 
 
-ConfigStore.instance().store(name="evaluate_swe_schema", node=EvaluateSweConfig)
+ConfigStore.instance().store(name="swe_harness_schema", node=SweHarnessConfig)
 
 
 @hydra.main(
-    version_base=None, config_path="../configs", config_name="stages/evaluate_swe"
+    version_base=None, config_path="../configs", config_name="stages/swe_harness"
 )
-def main(config: EvaluateSweConfig) -> None:
+def main(config: SweHarnessConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     predictions_path = (
         Path(config.output_root)
@@ -40,7 +40,7 @@ def main(config: EvaluateSweConfig) -> None:
         / "trajectories"
         / "preds.json"
     ).resolve()
-    run_dir = Path(config.output_root) / "evaluate_swe" / model_variant.name
+    run_dir = Path(config.output_root) / "swe_harness" / model_variant.name
     if run_dir.exists():
         print(f"Already complete, skipping: {run_dir}")
         return
@@ -48,7 +48,7 @@ def main(config: EvaluateSweConfig) -> None:
     with open_run(run_dir) as work_dir:
         write_run_record(
             work_dir,
-            stage="evaluate_swe",
+            stage="swe_harness",
             resolved_config=OmegaConf.to_yaml(config, resolve=True),
             identity=model_variant.identity(),
             environment={"swebench_version": version("swebench")},

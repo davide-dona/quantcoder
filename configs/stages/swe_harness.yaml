@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /evaluate_swe_schema
+  - /swe_harness_schema
   - /quiet
   - /models: ???
   - /quantization/method: bf16

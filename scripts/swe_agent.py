@@ -26,7 +26,7 @@ from quantcoder.runs import resume_run, write_run_record
 
 
 @dataclass
-class RunSweAgentConfig:
+class SweAgentConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     serving: ServingConfig = MISSING
@@ -38,11 +38,11 @@ class RunSweAgentConfig:
     output_root: str = "outputs"
 
 
-ConfigStore.instance().store(name="swe_agent_schema", node=RunSweAgentConfig)
+ConfigStore.instance().store(name="swe_agent_schema", node=SweAgentConfig)
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/swe_agent")
-def main(config: RunSweAgentConfig) -> None:
+def main(config: SweAgentConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     run_dir = Path(config.output_root) / "swe_agent" / model_variant.name
     if run_dir.exists():
