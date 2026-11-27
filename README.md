@@ -41,3 +41,12 @@ UV_PROJECT_ENVIRONMENT=.venv-livecodebench uv run --no-default-groups --group li
 ```
 
 SWE-agent runs from a checkout at the commit pinned in `pyproject.toml`, given as `agent.checkout`. Running `run_swe_agent.py` again resumes an interrupted batch.
+
+## Linting
+
+Ruff lints and formats the code. It lives in the default `dev` group, which the stage environments leave out.
+
+```bash
+uv run ruff check .
+uv run ruff format .
+```

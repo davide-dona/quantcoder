@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any
 
 from omegaconf import MISSING
 
@@ -19,8 +19,8 @@ class QuantizationMethodConfig:
 
 @dataclass
 class QuantizationPrecisionConfig:
-    bits: Optional[int] = None
-    group_size: Optional[int] = None
+    bits: int | None = None
+    group_size: int | None = None
 
 
 @dataclass

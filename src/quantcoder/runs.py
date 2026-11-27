@@ -4,7 +4,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +126,7 @@ def write_run_record(
             "identity": identity,
             "environment": environment,
             "command": sys.argv,
-            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "git_revision": _git("rev-parse", "HEAD"),
             "git_dirty": bool(_git("status", "--porcelain")),
         },

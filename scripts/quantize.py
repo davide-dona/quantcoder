@@ -15,9 +15,9 @@ from omegaconf import MISSING, OmegaConf
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from quantcoder.config import CorpusConfig, ModelConfig, QuantizationConfig
+from quantcoder.corpus import calibration_pool, encode_rows, sample_rows
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.corpus import calibration_pool, encode_rows, sample_rows
 from quantcoder.runs import open_run, write_json, write_run_record
 
 

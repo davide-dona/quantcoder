@@ -22,9 +22,9 @@ from quantcoder.config import (
     ModelConfig,
     QuantizationConfig,
 )
+from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.runs import open_run, write_json, write_run_record
 
 

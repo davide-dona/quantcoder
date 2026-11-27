@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import os
@@ -30,8 +31,10 @@ class RequestLog(JsonlTable):
 
 
 class RequestLogMiddleware:
-    """ASGI middleware that logs every request. 
-    The path to the log file is read from the environment variable `QUANTCODER_REQUEST_LOG`."""
+    """ASGI middleware that logs every request.
+
+    The path to the log file is read from the environment variable `QUANTCODER_REQUEST_LOG`.
+    """
 
     @staticmethod
     def environment(path: Path) -> dict[str, str]:
@@ -105,10 +108,8 @@ class RequestLogMiddleware:
             latency_s=time.perf_counter() - start,
             status=status,
         )
-        try:
+        with contextlib.suppress(ValueError, KeyError):
             row["prompt_key"] = prompt_key(json.loads(request_body)["messages"])
-        except (ValueError, KeyError):
-            pass
         with self.path.open("a") as file:
             file.write(json.dumps(row) + "\n")
 
