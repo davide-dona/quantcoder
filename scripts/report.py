@@ -15,13 +15,13 @@ from quantcoder.benchmarks.swe.trajectories import Trajectories
 from quantcoder.model_variants import ModelVariant
 from quantcoder.report.baseline import differences_to_baseline, flips_against_baseline
 from quantcoder.report.figures import plot_scores_against_memory
-from quantcoder.report.results import variant_results
-from quantcoder.report.tables import (
+from quantcoder.report.latex import (
     fidelity_table,
     livecodebench_table,
     swe_bench_table,
     workflow_table,
 )
+from quantcoder.report.results import variant_results
 from quantcoder.runs import collect_runs, finished_runs
 from quantcoder.serving.memory_footprint import MemoryFootprint
 from quantcoder.serving.request_log import RequestLog
