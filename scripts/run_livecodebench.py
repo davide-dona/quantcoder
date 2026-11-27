@@ -39,26 +39,33 @@ class RunLiveCodeBenchConfig:
     num_test_processes: int = 16
     test_timeout_s: int = 6
     request_timeout_s: float = 1800
-    output_root: str = 'outputs'
+    output_root: str = "outputs"
 
 
-ConfigStore.instance().store(name='livecodebench_schema', node=RunLiveCodeBenchConfig)
+ConfigStore.instance().store(name="livecodebench_schema", node=RunLiveCodeBenchConfig)
 
 
-@hydra.main(version_base=None, config_path='../configs', config_name='stages/livecodebench')
+@hydra.main(
+    version_base=None, config_path="../configs", config_name="stages/livecodebench"
+)
 def main(config: RunLiveCodeBenchConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    run_dir = Path(config.output_root) / 'livecodebench' / model_variant.name / config.serving.decoding.name
+    run_dir = (
+        Path(config.output_root)
+        / "livecodebench"
+        / model_variant.name
+        / config.serving.decoding.name
+    )
     if run_dir.exists():
-        print(f'Already complete, skipping: {run_dir}')
+        print(f"Already complete, skipping: {run_dir}")
         return
 
     dataset_dir = Path(
         snapshot_download(
             config.livecodebench.hf_id,
-            repo_type='dataset',
+            repo_type="dataset",
             revision=config.livecodebench.revision,
-            allow_patterns='*.jsonl',
+            allow_patterns="*.jsonl",
         )
     )
     problems = load_problems(
@@ -68,21 +75,27 @@ def main(config: RunLiveCodeBenchConfig) -> None:
         end_date=date.fromisoformat(config.livecodebench.end_date),
     )
     client = OpenAI(
-        base_url=base_url(config.serving.vllm), api_key='EMPTY', timeout=config.request_timeout_s, max_retries=5
+        base_url=base_url(config.serving.vllm),
+        api_key="EMPTY",
+        timeout=config.request_timeout_s,
+        max_retries=5,
     )
 
     with open_run(run_dir) as work_dir:
         write_run_record(
             work_dir,
-            stage='livecodebench',
+            stage="livecodebench",
             resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity={**model_variant.identity(), 'decoding': config.serving.decoding.name},
-            environment={'livecodebench_version': version('livecodebench')},
+            identity={
+                **model_variant.identity(),
+                "decoding": config.serving.decoding.name,
+            },
+            environment={"livecodebench_version": version("livecodebench")},
         )
         total = len(problems) * config.num_samples
         print(
-            f'{model_variant.name}: {len(problems)} problems x {config.num_samples} samples '
-            f'({config.serving.decoding.name})'
+            f"{model_variant.name}: {len(problems)} problems x {config.num_samples} samples "
+            f"({config.serving.decoding.name})"
         )
         start = time.perf_counter()
         answers = sample_answers(
@@ -105,12 +118,15 @@ def main(config: RunLiveCodeBenchConfig) -> None:
         )
         generations.save(work_dir / Generations.FILE_NAME)
         write_json(
-            work_dir / 'summary.json',
-            {'answering_seconds': answering_seconds, 'pass_rate': float(generations.frame['passed'].mean())},
+            work_dir / "summary.json",
+            {
+                "answering_seconds": answering_seconds,
+                "pass_rate": float(generations.frame["passed"].mean()),
+            },
         )
 
-    print(f'Share of passing answers: {generations.frame["passed"].mean():.3f}')
-    print(f'Run directory: {run_dir}')
+    print(f"Share of passing answers: {generations.frame['passed'].mean():.3f}")
+    print(f"Run directory: {run_dir}")
 
 
 def _progress(*, total: int, every: int, start: float):
@@ -123,10 +139,13 @@ def _progress(*, total: int, every: int, start: float):
         with lock:
             done += 1
             if done % every == 0 or done == total:
-                print(f'  {done}/{total} answers  {time.perf_counter() - start:.0f}s', flush=True)
+                print(
+                    f"  {done}/{total} answers  {time.perf_counter() - start:.0f}s",
+                    flush=True,
+                )
 
     return on_answer
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

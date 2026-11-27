@@ -93,9 +93,9 @@ class LiveCodeBenchConfig:
 @dataclass
 class AgentConfig:
     checkout: str = MISSING
-    base_config: str = 'config/default.yaml'
-    subset: str = 'verified'
-    split: str = 'test'
+    base_config: str = "config/default.yaml"
+    subset: str = "verified"
+    split: str = "test"
     call_limit: int = 100
     max_input_tokens: int = 57344
     max_output_tokens: int = 8192

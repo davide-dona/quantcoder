@@ -21,12 +21,22 @@ def load_problems(
     """
     # The files each release is made of, as in the dataset's loading script. Releases are cumulative.
     release_files = {
-        f'release_v{version}': [f'test{index if index > 1 else ""}.jsonl' for index in range(1, version + 1)]
+        f"release_v{version}": [
+            f"test{index if index > 1 else ''}.jsonl" for index in range(1, version + 1)
+        ]
         for version in range(1, 7)
     }
     problems = []
     for file_name in release_files[release_version]:
         with (dataset_dir / file_name).open() as file:
-            problems.extend(CodeGenerationProblem(**json.loads(line)) for line in file if line.strip())
-    in_window = [problem for problem in problems if start_date <= problem.contest_date.date() <= end_date]
+            problems.extend(
+                CodeGenerationProblem(**json.loads(line))
+                for line in file
+                if line.strip()
+            )
+    in_window = [
+        problem
+        for problem in problems
+        if start_date <= problem.contest_date.date() <= end_date
+    ]
     return sorted(in_window, key=lambda problem: problem.question_id)

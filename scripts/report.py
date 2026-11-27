@@ -16,7 +16,12 @@ from quantcoder.model_variants import ModelVariant
 from quantcoder.report.baseline import differences_to_baseline, flips_against_baseline
 from quantcoder.report.figures import plot_scores_against_memory
 from quantcoder.report.results import variant_results
-from quantcoder.report.tables import fidelity_table, livecodebench_table, swe_bench_table, workflow_table
+from quantcoder.report.tables import (
+    fidelity_table,
+    livecodebench_table,
+    swe_bench_table,
+    workflow_table,
+)
 from quantcoder.runs import collect_runs, finished_runs
 from quantcoder.serving.memory_footprint import MemoryFootprint
 from quantcoder.serving.request_log import RequestLog
@@ -24,8 +29,8 @@ from quantcoder.serving.request_log import RequestLog
 # The pass@k columns of the LiveCodeBench table.
 _PASS_AT_KS = [1, 5]
 # The decoding of each LiveCodeBench run, as named in configs/serving/decoding.
-_SAMPLED_DECODING = 'qwen_nonthinking'
-_GREEDY_DECODING = 'greedy'
+_SAMPLED_DECODING = "qwen_nonthinking"
+_GREEDY_DECODING = "greedy"
 _NUM_RESAMPLES = 10000
 _CONFIDENCE = 0.95
 # Each bootstrap starts from this seed, so an interval depends only on its own data.
@@ -34,14 +39,14 @@ _SEED = 0
 
 @dataclass
 class ReportConfig:
-    output_root: str = 'outputs'
+    output_root: str = "outputs"
     report_dir: str = MISSING
 
 
-ConfigStore.instance().store(name='report_schema', node=ReportConfig)
+ConfigStore.instance().store(name="report_schema", node=ReportConfig)
 
 
-@hydra.main(version_base=None, config_path='../configs', config_name='stages/report')
+@hydra.main(version_base=None, config_path="../configs", config_name="stages/report")
 def main(config: ReportConfig) -> None:
     root = Path(config.output_root)
     report_dir = Path(config.report_dir)
@@ -49,74 +54,94 @@ def main(config: ReportConfig) -> None:
 
     variant_columns = ModelVariant.IDENTITY_COLUMNS
     generations = collect_runs(
-        finished_runs(root / 'livecodebench'),
+        finished_runs(root / "livecodebench"),
         read=lambda run: Generations.load(run / Generations.FILE_NAME).frame,
         columns=Generations.COLUMNS,
-        identity_columns=variant_columns | {'decoding': 'string'},
+        identity_columns=variant_columns | {"decoding": "string"},
     )
     resolutions = collect_runs(
-        finished_runs(root / 'evaluate_swe'),
+        finished_runs(root / "evaluate_swe"),
         read=lambda run: Resolutions.load(run / Resolutions.FILE_NAME).frame,
         columns=Resolutions.COLUMNS,
         identity_columns=variant_columns,
     )
     trajectories = collect_runs(
-        finished_runs(root / 'swe_agent'),
+        finished_runs(root / "swe_agent"),
         read=lambda run: Trajectories.load(run / Trajectories.FILE_NAME).frame,
         columns=Trajectories.COLUMNS,
         identity_columns=variant_columns,
     )
     fidelity = collect_runs(
-        finished_runs(root / 'fidelity'),
+        finished_runs(root / "fidelity"),
         read=lambda run: pd.DataFrame(
-            [asdict(SequenceComparisons.load(run / SequenceComparisons.FILE_NAME).fidelity())]
+            [
+                asdict(
+                    SequenceComparisons.load(
+                        run / SequenceComparisons.FILE_NAME
+                    ).fidelity()
+                )
+            ]
         ),
         columns=Fidelity.COLUMNS,
         identity_columns=variant_columns,
     )
-    serve_runs = finished_runs(root / 'serve')
+    serve_runs = finished_runs(root / "serve")
     requests = collect_runs(
         [run for run in serve_runs if (run / RequestLog.FILE_NAME).exists()],
         read=lambda run: RequestLog.load(run / RequestLog.FILE_NAME).frame,
         columns=RequestLog.COLUMNS,
-        identity_columns=variant_columns | {'session': 'string'},
+        identity_columns=variant_columns | {"session": "string"},
     )
     # A variant served more than once has one footprint per server, and they agree.
     memory = collect_runs(
         [run for run in serve_runs if (run / MemoryFootprint.FILE_NAME).exists()],
-        read=lambda run: pd.DataFrame([asdict(MemoryFootprint.load(run / MemoryFootprint.FILE_NAME))]),
+        read=lambda run: pd.DataFrame(
+            [asdict(MemoryFootprint.load(run / MemoryFootprint.FILE_NAME))]
+        ),
         columns=MemoryFootprint.COLUMNS,
         identity_columns=variant_columns,
-    ).drop_duplicates('variant')
+    ).drop_duplicates("variant")
 
-    sampled = generations[generations['decoding'] == _SAMPLED_DECODING]
-    greedy = generations[generations['decoding'] == _GREEDY_DECODING]
-    bootstrap = {'num_resamples': _NUM_RESAMPLES, 'confidence': _CONFIDENCE, 'seed': _SEED}
+    sampled = generations[generations["decoding"] == _SAMPLED_DECODING]
+    greedy = generations[generations["decoding"] == _GREEDY_DECODING]
+    bootstrap = {
+        "num_resamples": _NUM_RESAMPLES,
+        "confidence": _CONFIDENCE,
+        "seed": _SEED,
+    }
     livecodebench = livecodebench_summary.summarize(sampled, ks=_PASS_AT_KS).merge(
         differences_to_baseline(
             livecodebench_summary.problem_scores(sampled, ks=_PASS_AT_KS),
-            task_column='question_id',
-            value_column='pass@1',
+            task_column="question_id",
+            value_column="pass@1",
             **bootstrap,
         ),
-        on='variant',
-        how='left',
+        on="variant",
+        how="left",
     )
-    swe_bench = swe_summary.summarize(resolutions, trajectories, requests[requests['session'] == 'swe_agent']).merge(
-        differences_to_baseline(resolutions, task_column='instance_id', value_column='resolved', **bootstrap),
-        on='variant',
-        how='left',
+    swe_bench = swe_summary.summarize(
+        resolutions, trajectories, requests[requests["session"] == "swe_agent"]
+    ).merge(
+        differences_to_baseline(
+            resolutions, task_column="instance_id", value_column="resolved", **bootstrap
+        ),
+        on="variant",
+        how="left",
     )
     results = variant_results(
         memory=memory,
         fidelity=fidelity,
         livecodebench=livecodebench,
-        livecodebench_flips=flips_against_baseline(greedy, task_column='question_id', passed_column='passed'),
+        livecodebench_flips=flips_against_baseline(
+            greedy, task_column="question_id", passed_column="passed"
+        ),
         swe_bench=swe_bench,
-        swe_bench_flips=flips_against_baseline(resolutions, task_column='instance_id', passed_column='resolved'),
+        swe_bench_flips=flips_against_baseline(
+            resolutions, task_column="instance_id", passed_column="resolved"
+        ),
     )
     write_report(results, significance_level=1 - _CONFIDENCE, report_dir=report_dir)
-    print(f'Report in {report_dir}')
+    print(f"Report in {report_dir}")
 
 
 def write_report(
@@ -133,15 +158,19 @@ def write_report(
         report_dir: The directory written to.
     """
     tables = {
-        'table_fidelity.tex': fidelity_table(results),
-        'table_livecodebench.tex': livecodebench_table(results, significance_level=significance_level),
-        'table_swe_bench.tex': swe_bench_table(results, significance_level=significance_level),
-        'table_workflow.tex': workflow_table(results),
+        "table_fidelity.tex": fidelity_table(results),
+        "table_livecodebench.tex": livecodebench_table(
+            results, significance_level=significance_level
+        ),
+        "table_swe_bench.tex": swe_bench_table(
+            results, significance_level=significance_level
+        ),
+        "table_workflow.tex": workflow_table(results),
     }
     for file_name, table in tables.items():
         (report_dir / file_name).write_text(table)
-    plot_scores_against_memory(results, path=report_dir / 'figure_memory.pdf')
+    plot_scores_against_memory(results, path=report_dir / "figure_memory.pdf")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

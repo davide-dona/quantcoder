@@ -3,9 +3,13 @@ import pandas as pd
 from quantcoder.model_variants import BASELINE_METHOD
 
 # The order of the column groups in every table and of the colors in the figure.
-MODEL_NAMES = {'qwen3.5-4b': 'Qwen3.5-4B', 'qwen3.5-9b': 'Qwen3.5-9B', 'qwen3.5-27b': 'Qwen3.5-27B'}
+MODEL_NAMES = {
+    "qwen3.5-4b": "Qwen3.5-4B",
+    "qwen3.5-9b": "Qwen3.5-9B",
+    "qwen3.5-27b": "Qwen3.5-27B",
+}
 # The order of the methods at one bit width.
-METHOD_NAMES = {BASELINE_METHOD: 'BF16', 'gptq': 'GPTQ', 'awq': 'AWQ'}
+METHOD_NAMES = {BASELINE_METHOD: "BF16", "gptq": "GPTQ", "awq": "AWQ"}
 QUANTIZED_METHODS = [method for method in METHOD_NAMES if method != BASELINE_METHOD]
 
 
@@ -21,9 +25,11 @@ def sorted_variants(results: pd.DataFrame) -> pd.DataFrame:
     method_rank = {method: rank for rank, method in enumerate(METHOD_NAMES)}
     return (
         results.assign(
-            _bits=results['bits'].fillna(0).astype(int),
-            _method=results['quantization_method'].map(method_rank),
+            _bits=results["bits"].fillna(0).astype(int),
+            _method=results["quantization_method"].map(method_rank),
         )
-        .sort_values(['is_baseline', '_bits', '_method'], ascending=[False, False, True])
-        .drop(columns=['_bits', '_method'])
+        .sort_values(
+            ["is_baseline", "_bits", "_method"], ascending=[False, False, True]
+        )
+        .drop(columns=["_bits", "_method"])
     )

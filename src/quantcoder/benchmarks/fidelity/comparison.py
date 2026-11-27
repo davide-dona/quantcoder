@@ -9,7 +9,9 @@ class SequenceFidelity(NamedTuple):
     """Sums over the next-token predictions of one sequence."""
 
     num_predictions: int
-    reference_nll: float  # negative log-likelihood of the text under the reference model, in nats
+    reference_nll: (
+        float  # negative log-likelihood of the text under the reference model, in nats
+    )
     candidate_nll: float
     kl_divergence: float  # KL(reference || candidate) between the two next-token distributions, in nats
     top1_agreements: int  # predictions where both models rank the same token first
@@ -35,19 +37,31 @@ def compare_on_sequence(
         SequenceFidelity: The sums over the sequence's predictions.
     """
     reference_log_probs = _next_token_log_probs(model=reference, input_ids=input_ids)
-    candidate_log_probs = _next_token_log_probs(model=candidate, input_ids=input_ids).to(reference_log_probs.device)
-    targets = torch.tensor(input_ids[1:], device=reference_log_probs.device).unsqueeze(1)  # (T - 1, 1)
-    kl_divergence = (reference_log_probs.exp() * (reference_log_probs - candidate_log_probs)).sum()
+    candidate_log_probs = _next_token_log_probs(
+        model=candidate, input_ids=input_ids
+    ).to(reference_log_probs.device)
+    targets = torch.tensor(input_ids[1:], device=reference_log_probs.device).unsqueeze(
+        1
+    )  # (T - 1, 1)
+    kl_divergence = (
+        reference_log_probs.exp() * (reference_log_probs - candidate_log_probs)
+    ).sum()
     return SequenceFidelity(
         num_predictions=len(input_ids) - 1,
         reference_nll=-reference_log_probs.gather(1, targets).sum().item(),
         candidate_nll=-candidate_log_probs.gather(1, targets).sum().item(),
         kl_divergence=kl_divergence.item(),
-        top1_agreements=(reference_log_probs.argmax(dim=1) == candidate_log_probs.argmax(dim=1)).sum().item(),
+        top1_agreements=(
+            reference_log_probs.argmax(dim=1) == candidate_log_probs.argmax(dim=1)
+        )
+        .sum()
+        .item(),
     )
 
 
-def _next_token_log_probs(*, model: PreTrainedModel, input_ids: list[int]) -> Float[torch.Tensor, 'P V']:
+def _next_token_log_probs(
+    *, model: PreTrainedModel, input_ids: list[int]
+) -> Float[torch.Tensor, "P V"]:
     """Return the log-probabilities over the token following each position but the last, P = T - 1 of them."""
     logits = model(torch.tensor([input_ids], device=model.device)).logits[0, :-1]
     return torch.log_softmax(logits.float(), dim=-1)

@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from quantcoder.config import ModelConfig, QuantizationConfig
 
-BASELINE_METHOD = 'bf16'
+BASELINE_METHOD = "bf16"
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,12 +18,12 @@ class ModelVariant:
     """One base model at one quantization method and precision."""
 
     IDENTITY_COLUMNS = {
-        'variant': 'string',
-        'base_model': 'string',
-        'quantization_method': 'string',
-        'bits': 'Int64',
-        'group_size': 'Int64',
-        'is_baseline': 'bool',
+        "variant": "string",
+        "base_model": "string",
+        "quantization_method": "string",
+        "bits": "Int64",
+        "group_size": "Int64",
+        "is_baseline": "bool",
     }
 
     base_model: str
@@ -34,12 +34,14 @@ class ModelVariant:
     def __post_init__(self) -> None:
         if self.is_baseline != (self.bits is None and self.group_size is None):
             raise ValueError(
-                f'{self.quantization_method} with bits={self.bits} and group_size={self.group_size}: the '
-                f'{BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width'
+                f"{self.quantization_method} with bits={self.bits} and group_size={self.group_size}: the "
+                f"{BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width"
             )
 
     @classmethod
-    def from_config(cls, model: ModelConfig, quantization: QuantizationConfig) -> 'ModelVariant':
+    def from_config(
+        cls, model: ModelConfig, quantization: QuantizationConfig
+    ) -> "ModelVariant":
         """Build a model variant from a model and quantization config.
 
         Args:
@@ -69,8 +71,8 @@ class ModelVariant:
             str: For example `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline.
         """
         if self.is_baseline:
-            return f'{self.base_model}-{BASELINE_METHOD}'
-        return f'{self.base_model}-{self.quantization_method}-w{self.bits}-g{self.group_size}'
+            return f"{self.base_model}-{BASELINE_METHOD}"
+        return f"{self.base_model}-{self.quantization_method}-w{self.bits}-g{self.group_size}"
 
     def identity(self) -> dict[str, str | int | bool | None]:
         """Return the fields that name the variant in a run record, which the sweep reads back.
@@ -79,12 +81,12 @@ class ModelVariant:
             dict[str, str | int | bool | None]: The `IDENTITY_COLUMNS` of the variant.
         """
         return {
-            'variant': self.name,
-            'base_model': self.base_model,
-            'quantization_method': self.quantization_method,
-            'bits': self.bits,
-            'group_size': self.group_size,
-            'is_baseline': self.is_baseline,
+            "variant": self.name,
+            "base_model": self.base_model,
+            "quantization_method": self.quantization_method,
+            "bits": self.bits,
+            "group_size": self.group_size,
+            "is_baseline": self.is_baseline,
         }
 
     def weight_source(self, *, base: WeightSource, hf_repo_id: str) -> WeightSource:

@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-_RECORD_FILE = 'run.json'
+_RECORD_FILE = "run.json"
 
 
 def finished_runs(stage_dir: Path) -> list[Path]:
@@ -25,7 +25,9 @@ def finished_runs(stage_dir: Path) -> list[Path]:
     return sorted(
         path.parent
         for path in stage_dir.rglob(_RECORD_FILE)
-        if not any(part.endswith('.partial') for part in path.relative_to(stage_dir).parts)
+        if not any(
+            part.endswith(".partial") for part in path.relative_to(stage_dir).parts
+        )
     )
 
 
@@ -50,7 +52,7 @@ def collect_runs(
     schema = identity_columns | columns
     frames = []
     for run in run_dirs:
-        identity = read_run_record(run)['identity']
+        identity = read_run_record(run)["identity"]
         frame = read(run)
         for column in identity_columns:
             frame[column] = identity[column]
@@ -73,7 +75,7 @@ def open_run(run_dir: Path) -> Iterator[Path]:
     Returns:
         Iterator[Path]: The working directory to write the run's files into.
     """
-    work_dir = run_dir.with_name(f'{run_dir.name}.partial')
+    work_dir = run_dir.with_name(f"{run_dir.name}.partial")
     if work_dir.exists():
         shutil.rmtree(work_dir)
     work_dir.mkdir(parents=True)
@@ -93,14 +95,19 @@ def resume_run(run_dir: Path) -> Iterator[Path]:
     Returns:
         Iterator[Path]: The working directory, created if this is the first attempt.
     """
-    work_dir = run_dir.with_name(f'{run_dir.name}.partial')
+    work_dir = run_dir.with_name(f"{run_dir.name}.partial")
     work_dir.mkdir(parents=True, exist_ok=True)
     yield work_dir
     work_dir.rename(run_dir)
 
 
 def write_run_record(
-    work_dir: Path, *, stage: str, resolved_config: str, identity: dict[str, Any], environment: dict[str, Any]
+    work_dir: Path,
+    *,
+    stage: str,
+    resolved_config: str,
+    identity: dict[str, Any],
+    environment: dict[str, Any],
 ) -> None:
     """Save what produced a run: its configuration, command line, code revision and environment.
 
@@ -111,17 +118,17 @@ def write_run_record(
         identity: The choices that name the run, such as the variant. Later stages read these.
         environment: What the configuration does not hold, such as the weights commit or the GPU.
     """
-    (work_dir / 'config.yaml').write_text(resolved_config)
+    (work_dir / "config.yaml").write_text(resolved_config)
     write_json(
         work_dir / _RECORD_FILE,
         {
-            'stage': stage,
-            'identity': identity,
-            'environment': environment,
-            'command': sys.argv,
-            'started_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-            'git_revision': _git('rev-parse', 'HEAD'),
-            'git_dirty': bool(_git('status', '--porcelain')),
+            "stage": stage,
+            "identity": identity,
+            "environment": environment,
+            "command": sys.argv,
+            "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "git_revision": _git("rev-parse", "HEAD"),
+            "git_dirty": bool(_git("status", "--porcelain")),
         },
     )
 
@@ -145,7 +152,7 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
         path: The file to write.
         value: The dictionary to write.
     """
-    path.write_text(json.dumps(value, indent=2) + '\n')
+    path.write_text(json.dumps(value, indent=2) + "\n")
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -162,5 +169,5 @@ def read_json(path: Path) -> dict[str, Any]:
 
 def _git(*arguments: str) -> str | None:
     """Return the output of a git command, or None when it fails, as in a repository without commits."""
-    result = subprocess.run(['git', *arguments], capture_output=True, text=True)
+    result = subprocess.run(["git", *arguments], capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else None

@@ -20,9 +20,12 @@ def publish_variant(*, checkpoint_dir: Path, repo_id: str, branch: str) -> str:
     # Create the repo and branch if they don't exist yet.
     api.create_repo(repo_id=repo_id, private=True, exist_ok=True)
     api.create_branch(repo_id=repo_id, branch=branch, exist_ok=True)
-    # Commit the checkpoint to the branch. 
+    # Commit the checkpoint to the branch.
     commit = api.upload_folder(
-        folder_path=checkpoint_dir, repo_id=repo_id, revision=branch, commit_message=f'Upload {branch}'
+        folder_path=checkpoint_dir,
+        repo_id=repo_id,
+        revision=branch,
+        commit_message=f"Upload {branch}",
     )
     return commit.oid
 
@@ -40,6 +43,6 @@ def download_weights(source: WeightSource) -> Path:
         snapshot_download(
             source.repo_id,
             revision=source.revision,
-            allow_patterns=['*.json', '*.safetensors', '*.jinja', '*.txt', '*.model'],
+            allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model"],
         )
     )

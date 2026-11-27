@@ -58,28 +58,30 @@ def sample_answers(
             max_tokens=max_tokens,
             seed=seed + problem_index * num_samples + sample_index,
             extra_body={
-                'top_k': decoding.top_k,
-                'min_p': decoding.min_p,
-                'repetition_penalty': decoding.repetition_penalty,
+                "top_k": decoding.top_k,
+                "min_p": decoding.min_p,
+                "repetition_penalty": decoding.repetition_penalty,
             },
         )
         on_answer()
-        output = response.choices[0].message.content or ''
+        output = response.choices[0].message.content or ""
         return {
-            'question_id': problem.question_id,
-            'platform': problem.platform.value,
-            'difficulty': problem.difficulty.value,
-            'contest_date': problem.contest_date,
-            'sample_index': sample_index,
-            'output': output,
-            'code': extract_code(output, _STYLE),
-            'prompt_tokens': response.usage.prompt_tokens,
-            'completion_tokens': response.usage.completion_tokens,
-            'finish_reason': response.choices[0].finish_reason,
+            "question_id": problem.question_id,
+            "platform": problem.platform.value,
+            "difficulty": problem.difficulty.value,
+            "contest_date": problem.contest_date,
+            "sample_index": sample_index,
+            "output": output,
+            "code": extract_code(output, _STYLE),
+            "prompt_tokens": response.usage.prompt_tokens,
+            "completion_tokens": response.usage.completion_tokens,
+            "finish_reason": response.choices[0].finish_reason,
         }
 
     jobs = [
-        (problem_index, sample_index) for problem_index in range(len(problems)) for sample_index in range(num_samples)
+        (problem_index, sample_index)
+        for problem_index in range(len(problems))
+        for sample_index in range(num_samples)
     ]
     with ThreadPoolExecutor(max_workers=num_workers) as executor:
         rows = list(executor.map(lambda job: answer(*job), jobs))

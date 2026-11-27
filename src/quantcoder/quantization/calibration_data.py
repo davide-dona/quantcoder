@@ -10,7 +10,9 @@ class CalibrationSplit(NamedTuple):
     heldout: Dataset
 
 
-def load_and_split(*, hf_id: str, revision: str, split_seed: int, heldout_size: int) -> CalibrationSplit:
+def load_and_split(
+    *, hf_id: str, revision: str, split_seed: int, heldout_size: int
+) -> CalibrationSplit:
     """Load the calibration data, coding problems with solutions, and split it into two disjoint parts.
 
     Args:
@@ -23,11 +25,13 @@ def load_and_split(*, hf_id: str, revision: str, split_seed: int, heldout_size: 
         CalibrationSplit: The calibration pool and the held-out rows.
     """
     # Load the dataset and check it has the expected columns.
-    rows = load_dataset(hf_id, revision=revision, split='train')
-    missing = {'problem', 'solution'} - set(rows.column_names)
+    rows = load_dataset(hf_id, revision=revision, split="train")
+    missing = {"problem", "solution"} - set(rows.column_names)
     if missing:
-        raise ValueError(f'{hf_id} has no column {sorted(missing)}, found {rows.column_names}')
-    rows = rows.add_column('row_id', list(range(len(rows))))
+        raise ValueError(
+            f"{hf_id} has no column {sorted(missing)}, found {rows.column_names}"
+        )
+    rows = rows.add_column("row_id", list(range(len(rows))))
     # Shuffle the rows and split them into a calibration pool and held-out rows.
     order = np.random.default_rng(split_seed).permutation(len(rows))
     return CalibrationSplit(
@@ -36,7 +40,9 @@ def load_and_split(*, hf_id: str, revision: str, split_seed: int, heldout_size: 
     )
 
 
-def sample_rows(pool: Dataset, *, num_samples: int, generator: np.random.Generator) -> Dataset:
+def sample_rows(
+    pool: Dataset, *, num_samples: int, generator: np.random.Generator
+) -> Dataset:
     """Sample a number of rows from the calibration pool, without replacement.
 
     Args:
@@ -52,7 +58,11 @@ def sample_rows(pool: Dataset, *, num_samples: int, generator: np.random.Generat
 
 
 def encode_rows(
-    rows: Dataset, *, tokenizer: PreTrainedTokenizerBase, max_seq_length: int, enable_thinking: bool
+    rows: Dataset,
+    *,
+    tokenizer: PreTrainedTokenizerBase,
+    max_seq_length: int,
+    enable_thinking: bool,
 ) -> list[list[int]]:
     """Encode the rows of problems and solutions into tokens.
 
@@ -67,10 +77,15 @@ def encode_rows(
     """
     texts = [
         tokenizer.apply_chat_template(
-            [{'role': 'user', 'content': row['problem']}, {'role': 'assistant', 'content': row['solution']}],
+            [
+                {"role": "user", "content": row["problem"]},
+                {"role": "assistant", "content": row["solution"]},
+            ],
             tokenize=False,
             enable_thinking=enable_thinking,
         )
         for row in rows
     ]
-    return tokenizer(texts, add_special_tokens=False, truncation=True, max_length=max_seq_length)['input_ids']
+    return tokenizer(
+        texts, add_special_tokens=False, truncation=True, max_length=max_seq_length
+    )["input_ids"]

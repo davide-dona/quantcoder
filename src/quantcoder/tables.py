@@ -79,7 +79,7 @@ class JsonlTable(Table):
         Args:
             path: The JSONL file to write.
         """
-        self.frame.to_json(path, orient='records', lines=True)
+        self.frame.to_json(path, orient="records", lines=True)
 
     @classmethod
     def load(cls, path: Path) -> Self:

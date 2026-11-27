@@ -16,40 +16,48 @@ class UploadConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
-    output_root: str = 'outputs'
+    output_root: str = "outputs"
 
 
-ConfigStore.instance().store(name='upload_schema', node=UploadConfig)
+ConfigStore.instance().store(name="upload_schema", node=UploadConfig)
 
 
-@hydra.main(version_base=None, config_path='../configs', config_name='stages/upload')
+@hydra.main(version_base=None, config_path="../configs", config_name="stages/upload")
 def main(config: UploadConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    quantize_dir = Path(config.output_root) / 'quantize' / model_variant.name
-    run_dir = Path(config.output_root) / 'upload' / model_variant.name
+    quantize_dir = Path(config.output_root) / "quantize" / model_variant.name
+    run_dir = Path(config.output_root) / "upload" / model_variant.name
     if run_dir.exists():
-        print(f'Already complete, skipping: {run_dir}')
+        print(f"Already complete, skipping: {run_dir}")
         return
 
     with open_run(run_dir) as work_dir:
         write_run_record(
             work_dir,
-            stage='upload',
+            stage="upload",
             resolved_config=OmegaConf.to_yaml(config, resolve=True),
             identity=model_variant.identity(),
-            environment={'quantize_git_revision': read_run_record(quantize_dir)['git_revision']},
+            environment={
+                "quantize_git_revision": read_run_record(quantize_dir)["git_revision"]
+            },
         )
-        print(f'Uploading {model_variant.name} to {config.hf_repo.repo_id}')
+        print(f"Uploading {model_variant.name} to {config.hf_repo.repo_id}")
         commit = publish_variant(
-            checkpoint_dir=quantize_dir / 'checkpoint', repo_id=config.hf_repo.repo_id, branch=model_variant.name
+            checkpoint_dir=quantize_dir / "checkpoint",
+            repo_id=config.hf_repo.repo_id,
+            branch=model_variant.name,
         )
         write_json(
-            work_dir / 'upload.json',
-            {'repo_id': config.hf_repo.repo_id, 'branch': model_variant.name, 'commit': commit},
+            work_dir / "upload.json",
+            {
+                "repo_id": config.hf_repo.repo_id,
+                "branch": model_variant.name,
+                "commit": commit,
+            },
         )
 
-    print(f'Uploaded {model_variant.name} at commit {commit}')
+    print(f"Uploaded {model_variant.name} at commit {commit}")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

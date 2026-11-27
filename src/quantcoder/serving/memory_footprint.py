@@ -5,8 +5,9 @@ from typing import Any, ClassVar, Self
 
 # Each GiB is 1024^3 bytes = 2^30 bytes
 _BYTES_PER_GIB = 1024**3
-# Cache is stored in bfloat16, which is 2 bytes
-_CACHE_DTYPE_BYTES = 2
+# Number of bytes each dtype takes in memory. The cache is always bfloat16
+_DTYPE_BYTES = {'float32': 4, 'bfloat16': 2, 'float16': 2}
+_CACHE_DTYPE_BYTES = _DTYPE_BYTES['bfloat16']
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,10 +15,14 @@ class MemoryFootprint:
     """The GPU memory a variant needs to serve one request at its full context."""
 
     FILE_NAME: ClassVar[str] = 'memory.json'
-    COLUMNS: ClassVar[dict[str, str]] = {'weight_gib': 'float64', 'cache_gib': 'float64', 'max_model_len': 'int64'}
+    COLUMNS: ClassVar[dict[str, str]] = {
+        'loaded_weights_gib': 'float64',
+        'full_context_cache_gib': 'float64',
+        'max_model_len': 'int64',
+    }
 
-    weight_gib: float
-    cache_gib: float
+    loaded_weights_gib: float
+    full_context_cache_gib: float
     max_model_len: int
 
     def save(self, path: Path) -> None:
@@ -41,11 +46,11 @@ class MemoryFootprint:
         return cls(**json.loads(path.read_text()))
 
     @classmethod
-    def of(cls, *, weight_gib: float, architecture: dict[str, Any], max_model_len: int) -> Self:
+    def of(cls, *, loaded_weights_gib: float, architecture: dict[str, Any], max_model_len: int) -> Self:
         """Build the footprint of a served Qwen3.5 model at `max_model_len` tokens.
 
         Args:
-            weight_gib: The weight memory the server allocated, in GiB.
+            loaded_weights_gib: The weight memory the server allocated, in GiB.
             architecture: The `text_config` section of the model's `config.json`.
             max_model_len: The most tokens one request holds, prompt and output together.
 
@@ -53,7 +58,11 @@ class MemoryFootprint:
             Self: The footprint.
         """
         cache_bytes = _full_context_cache_bytes(architecture=architecture, max_model_len=max_model_len)
-        return cls(weight_gib=weight_gib, cache_gib=cache_bytes / _BYTES_PER_GIB, max_model_len=max_model_len)
+        return cls(
+            loaded_weights_gib=loaded_weights_gib,
+            full_context_cache_gib=cache_bytes / _BYTES_PER_GIB,
+            max_model_len=max_model_len,
+        )
 
 
 def _full_context_cache_bytes(*, architecture: dict[str, Any], max_model_len: int) -> int:
@@ -66,24 +75,37 @@ def _full_context_cache_bytes(*, architecture: dict[str, Any], max_model_len: in
     Returns:
         int: The cache size in bytes.
     """
+    # Retrieve the number of full and linear attention layers
     layer_types = architecture['layer_types']
-    num_full = layer_types.count('full_attention')
-    num_linear = layer_types.count('linear_attention')
-    if num_full + num_linear != len(layer_types):
+    num_full_attention_layers = layer_types.count('full_attention')
+    num_linear_attention_layers = layer_types.count('linear_attention')
+    if num_full_attention_layers + num_linear_attention_layers != len(layer_types):
         raise ValueError(f'Unknown layer types in {sorted(set(layer_types))}')
 
-    key_value_per_token = 2 * architecture['num_key_value_heads'] * architecture['head_dim'] * _CACHE_DTYPE_BYTES
-    full_attention = num_full * max_model_len * key_value_per_token
-
-    state_dtype_bytes = {'float32': 4, 'bfloat16': 2, 'float16': 2}[architecture.get('mamba_ssm_dtype', 'float32')]
-    key_dim = architecture['linear_num_key_heads'] * architecture['linear_key_head_dim']
-    value_dim = architecture['linear_num_value_heads'] * architecture['linear_value_head_dim']
-    recurrent_state = (
-        architecture['linear_num_value_heads']
-        * architecture['linear_key_head_dim']
-        * architecture['linear_value_head_dim']
-        * state_dtype_bytes
+    # Each token stores one key and one value for every KV head.
+    kv_bytes_per_token_per_layer = (
+        2 * architecture['num_key_value_heads'] * architecture['head_dim'] * _CACHE_DTYPE_BYTES
     )
-    conv_state = (2 * key_dim + value_dim) * (architecture['linear_conv_kernel_dim'] - 1) * _CACHE_DTYPE_BYTES
-    linear_attention = num_linear * (recurrent_state + conv_state)
-    return full_attention + linear_attention
+    full_attention_bytes = num_full_attention_layers * max_model_len * kv_bytes_per_token_per_layer
+
+    num_value_heads = architecture['linear_num_value_heads']
+    key_head_dim = architecture['linear_key_head_dim']
+    value_head_dim = architecture['linear_value_head_dim']
+
+    # The recurrent state has its own dtype, separate from the rest of the cache.
+    state_dtype_bytes = _DTYPE_BYTES[architecture.get('mamba_ssm_dtype', 'float32')]
+    # One (key_head_dim x value_head_dim) matrix per value head.
+    recurrent_state_bytes_per_layer = num_value_heads * key_head_dim * value_head_dim * state_dtype_bytes
+
+    # The causal conv runs over the concatenated q, k and v projections (q and k
+    # share key_dim, hence the 2), and remembers its last kernel_size - 1 inputs.
+    key_dim = architecture['linear_num_key_heads'] * key_head_dim
+    value_dim = num_value_heads * value_head_dim
+    conv_channels = 2 * key_dim + value_dim
+    conv_history_len = architecture['linear_conv_kernel_dim'] - 1
+    conv_state_bytes_per_layer = conv_channels * conv_history_len * _CACHE_DTYPE_BYTES
+
+    linear_attention_bytes = num_linear_attention_layers * (
+        recurrent_state_bytes_per_layer + conv_state_bytes_per_layer
+    )
+    return full_attention_bytes + linear_attention_bytes

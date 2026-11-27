@@ -6,19 +6,21 @@ _IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
 
 # The per-task measures of how the agent worked, averaged over tasks.
 _WORKFLOW_COLUMNS = [
-    'steps',
-    'malformed_tool_calls',
-    'repeated_actions',
-    'api_calls',
-    'input_tokens',
-    'output_tokens',
-    'wall_clock_s',
-    'environment_s',
-    'model_s',
+    "steps",
+    "malformed_tool_calls",
+    "repeated_actions",
+    "api_calls",
+    "input_tokens",
+    "output_tokens",
+    "wall_clock_s",
+    "environment_s",
+    "model_s",
 ]
 
 
-def summarize(resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: pd.DataFrame) -> pd.DataFrame:
+def summarize(
+    resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: pd.DataFrame
+) -> pd.DataFrame:
     """Summarize the SWE-bench runs, one row per variant.
 
     Args:
@@ -32,24 +34,28 @@ def summarize(resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: p
             task. Tokens and model time are summed over the task's requests as the server logged them.
     """
     resolved_rate = (
-        resolutions.assign(resolved=resolutions['resolved'].astype(float))
-        .groupby(_IDENTITY_COLUMNS, dropna=False)['resolved']
+        resolutions.assign(resolved=resolutions["resolved"].astype(float))
+        .groupby(_IDENTITY_COLUMNS, dropna=False)["resolved"]
         .mean()
-        .rename('resolved_rate')
+        .rename("resolved_rate")
         .reset_index()
     )
     per_task_requests = (
-        requests.groupby(['variant', 'prompt_key'])
+        requests.groupby(["variant", "prompt_key"])
         .agg(
-            input_tokens=('prompt_tokens', 'sum'),
-            output_tokens=('completion_tokens', 'sum'),
-            model_s=('latency_s', 'sum'),
+            input_tokens=("prompt_tokens", "sum"),
+            output_tokens=("completion_tokens", "sum"),
+            model_s=("latency_s", "sum"),
         )
         .reset_index()
     )
-    tasks = trajectories.merge(per_task_requests, on=['variant', 'prompt_key'], how='left')
-    workflow = (
-        tasks.groupby(_IDENTITY_COLUMNS, dropna=False)[_WORKFLOW_COLUMNS].mean().add_prefix('mean_').reset_index()
+    tasks = trajectories.merge(
+        per_task_requests, on=["variant", "prompt_key"], how="left"
     )
-    return resolved_rate.merge(workflow, on=_IDENTITY_COLUMNS, how='left')
-
+    workflow = (
+        tasks.groupby(_IDENTITY_COLUMNS, dropna=False)[_WORKFLOW_COLUMNS]
+        .mean()
+        .add_prefix("mean_")
+        .reset_index()
+    )
+    return resolved_rate.merge(workflow, on=_IDENTITY_COLUMNS, how="left")

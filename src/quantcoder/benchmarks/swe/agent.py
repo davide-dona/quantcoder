@@ -5,7 +5,12 @@ from quantcoder.config import AgentConfig, DecodingConfig
 
 
 def agent_overrides(
-    *, agent: AgentConfig, decoding: DecodingConfig, served_model_name: str, api_base: str, tokenizer_id: str
+    *,
+    agent: AgentConfig,
+    decoding: DecodingConfig,
+    served_model_name: str,
+    api_base: str,
+    tokenizer_id: str,
 ) -> dict[str, Any]:
     """Build the SWE-agent configuration that is merged over the base config to run one variant.
 
@@ -23,28 +28,34 @@ def agent_overrides(
         dict[str, Any]: The nested configuration, ready to be written as YAML.
     """
     return {
-        'agent': {
-            'model': {
-                'name': f'hosted_vllm/{served_model_name}',
-                'api_base': api_base,
-                'api_key': 'EMPTY',
-                'temperature': decoding.temperature,
-                'top_p': decoding.top_p,
-                'per_instance_call_limit': agent.call_limit,
-                'per_instance_cost_limit': 0,
-                'total_cost_limit': 0,
-                'max_input_tokens': agent.max_input_tokens,
-                'max_output_tokens': agent.max_output_tokens,
+        "agent": {
+            "model": {
+                "name": f"hosted_vllm/{served_model_name}",
+                "api_base": api_base,
+                "api_key": "EMPTY",
+                "temperature": decoding.temperature,
+                "top_p": decoding.top_p,
+                "per_instance_call_limit": agent.call_limit,
+                "per_instance_cost_limit": 0,
+                "total_cost_limit": 0,
+                "max_input_tokens": agent.max_input_tokens,
+                "max_output_tokens": agent.max_output_tokens,
                 # SWE-agent counts the prompt's tokens to stop before the context overflows.
-                'custom_tokenizer': {'identifier': tokenizer_id},
+                "custom_tokenizer": {"identifier": tokenizer_id},
             },
         },
-        'instances': {'type': 'swe_bench', 'subset': agent.subset, 'split': agent.split},
-        'num_workers': agent.num_workers,
+        "instances": {
+            "type": "swe_bench",
+            "subset": agent.subset,
+            "split": agent.split,
+        },
+        "num_workers": agent.num_workers,
     }
 
 
-def run_batch_command(*, agent: AgentConfig, overrides_path: Path, output_dir: Path) -> list[str]:
+def run_batch_command(
+    *, agent: AgentConfig, overrides_path: Path, output_dir: Path
+) -> list[str]:
     """Build the `sweagent run-batch` command line.
 
     A batch skips the tasks whose trajectory already has an exit status, so running the
@@ -59,13 +70,13 @@ def run_batch_command(*, agent: AgentConfig, overrides_path: Path, output_dir: P
         list[str]: The arguments, starting with the executable.
     """
     return [
-        'sweagent',
-        'run-batch',
-        '--config',
+        "sweagent",
+        "run-batch",
+        "--config",
         str(Path(agent.checkout).resolve() / agent.base_config),
-        '--config',
+        "--config",
         str(overrides_path),
-        '--output_dir',
+        "--output_dir",
         str(output_dir),
     ]
 
@@ -81,8 +92,8 @@ def checkout_environment(checkout: str) -> dict[str, str]:
     """
     root = Path(checkout).resolve()
     return {
-        'SWE_AGENT_CONFIG_ROOT': str(root),
-        'SWE_AGENT_CONFIG_DIR': str(root / 'config'),
-        'SWE_AGENT_TOOLS_DIR': str(root / 'tools'),
-        'SWE_AGENT_TRAJECTORY_DIR': str(root / 'trajectories'),
+        "SWE_AGENT_CONFIG_ROOT": str(root),
+        "SWE_AGENT_CONFIG_DIR": str(root / "config"),
+        "SWE_AGENT_TOOLS_DIR": str(root / "tools"),
+        "SWE_AGENT_TRAJECTORY_DIR": str(root / "trajectories"),
     }
