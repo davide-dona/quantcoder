@@ -1,5 +1,6 @@
 # @package decoding
-name: qwen_nonthinking
+# The sampling Qwen recommends on its model cards for non-thinking mode.
+name: qwen_recommended
 temperature: 0.7
 top_p: 0.8
 top_k: 20

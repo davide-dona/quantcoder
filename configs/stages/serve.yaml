@@ -9,7 +9,6 @@ defaults:
   - /serving/vllm
   - /serving/endpoint
   - /serving/context
-  - /chat_template: nonthinking
   - _self_
 
 startup_timeout_s: 1800

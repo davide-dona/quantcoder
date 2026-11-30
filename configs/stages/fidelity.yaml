@@ -7,7 +7,6 @@ defaults:
   - /quantization/precision: ???
   - /hf_repo: quantcoder
   - /corpus: magicoder_oss_instruct
-  - /chat_template: nonthinking
   - _self_
 
 num_sequences: 256

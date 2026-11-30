@@ -65,7 +65,6 @@ def encode_rows(
     *,
     tokenizer: PreTrainedTokenizerBase,
     max_seq_length: int,
-    enable_thinking: bool,
 ) -> list[list[int]]:
     """Encode the rows of problems and solutions into tokens.
 
@@ -73,11 +72,12 @@ def encode_rows(
         rows: Rows with a `problem` and a `solution`.
         tokenizer: The model's tokenizer, whose chat template renders the exchange.
         max_seq_length: The number of tokens each sequence is cut to.
-        enable_thinking: The thinking mode the chat template renders, the same as in serving.
 
     Returns:
         list[list[int]]: The token ids of each row.
     """
+    # Qwen's template writes an empty `<think>\n\n</think>` block before the answer of the last
+    # turn, so each text has the form the model sees when served with thinking off.
     texts = [
         tokenizer.apply_chat_template(
             [
@@ -85,7 +85,6 @@ def encode_rows(
                 {"role": "assistant", "content": row["solution"]},
             ],
             tokenize=False,
-            enable_thinking=enable_thinking,
         )
         for row in rows
     ]

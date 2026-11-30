@@ -3,3 +3,5 @@ gpu_memory_utilization: 0.9
 tensor_parallel_size: 1
 seed: 0
 tool_call_parser: qwen3_coder
+# The chat template renders every request with thinking off, unless the request asks otherwise.
+enable_thinking: false

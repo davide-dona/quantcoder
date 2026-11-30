@@ -9,7 +9,6 @@ from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
 from quantcoder.config import (
-    ChatTemplateConfig,
     ContextConfig,
     EndpointConfig,
     HfRepoConfig,
@@ -34,7 +33,6 @@ class ServeConfig:
     vllm: VllmConfig = MISSING
     endpoint: EndpointConfig = MISSING
     context: ContextConfig = MISSING
-    chat_template: ChatTemplateConfig = MISSING
     startup_timeout_s: float = MISSING
     output_root: str = MISSING
 
@@ -76,7 +74,6 @@ def main(config: ServeConfig) -> None:
         vllm=config.vllm,
         endpoint=config.endpoint,
         context=config.context,
-        chat_template=config.chat_template,
         log_path=run_dir / "server.log",
         request_log_path=run_dir / RequestLog.FILE_NAME,
     ) as server:

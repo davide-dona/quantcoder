@@ -11,14 +11,14 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 ## Configuration
 
 - Every stage has its own Hydra config, so each run shows every parameter it used. Every value lives in the YAML configs; the schemas only type them.
-- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, thinking mode of the chat template, SWE-bench dataset, and the Hugging Face repo. A stage composes the groups it needs.
+- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, SWE-bench dataset, and the Hugging Face repo. A stage composes the groups it needs.
 - A variant's name is built from its parts (model, method, bit width, group size), as in `qwen3.5-9b-gptq-w4-g128`. The same name is its branch in the Hugging Face repo, so every stage rebuilds it the same way.
 
 ## Phase 1: Models
 
 - Qwen3.5 at 4B, 9B and 27B.
 - The BF16 baselines are the official Qwen checkpoints, pinned to one commit.
-- Thinking is off on both benchmarks. vLLM applies it to every request as a default of the chat template.
+- Thinking is off on both benchmarks. The vLLM server sets it as a default of the chat template for every request.
 
 ## Phase 2: Quantization
 
@@ -47,7 +47,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 - vLLM starts one OpenAI-compatible server per variant on the A100 64GB. The benchmark runners only talk to that server, so serving and benchmarking stay separate.
 - 27B in BF16 is about 54 GB of weights, which leaves too little room for long contexts on one GPU. It runs with tensor parallelism on 2 GPUs. Any other variant whose weights and context do not fit runs the same way.
 - Fixed for every variant: the vLLM version, a maximum context length of 65,536 tokens, the seed, and vLLM's tool-call parser for Qwen3.5 (`qwen3_coder`).
-- Sampling is set by each client per request. The sampled LiveCodeBench runs use Qwen's non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
+- Sampling is set by each client per request. The sampled LiveCodeBench runs use the settings Qwen recommends for non-thinking mode (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
 
 ## Phase 5: Benchmarks
 

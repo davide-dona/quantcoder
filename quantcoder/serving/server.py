@@ -11,7 +11,6 @@ from types import TracebackType
 from typing import Self
 
 from quantcoder.config import (
-    ChatTemplateConfig,
     ContextConfig,
     EndpointConfig,
     VllmConfig,
@@ -53,7 +52,6 @@ class VllmServer:
         vllm: VllmConfig,
         endpoint: EndpointConfig,
         context: ContextConfig,
-        chat_template: ChatTemplateConfig,
         log_path: Path,
         request_log_path: Path,
     ) -> Self:
@@ -65,7 +63,6 @@ class VllmServer:
             vllm: The server settings.
             endpoint: Where the server listens.
             context: The context length of every request.
-            chat_template: The chat template settings every request is rendered with by default.
             log_path: The directory the server writes its stdout and stderr to.
             request_log_path: The JSONL file the server appends a row to for each request.
 
@@ -97,7 +94,7 @@ class VllmServer:
             "--tool-call-parser",
             vllm.tool_call_parser,
             "--default-chat-template-kwargs",
-            json.dumps({"enable_thinking": chat_template.enable_thinking}),
+            json.dumps({"enable_thinking": vllm.enable_thinking}),
             "--middleware",
             f"{RequestLogMiddleware.__module__}.{RequestLogMiddleware.__qualname__}",
         ]

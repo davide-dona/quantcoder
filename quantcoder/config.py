@@ -63,6 +63,7 @@ class VllmConfig:
     tensor_parallel_size: int = MISSING
     seed: int = MISSING
     tool_call_parser: str = MISSING
+    enable_thinking: bool = MISSING
 
 
 @dataclass
@@ -74,11 +75,6 @@ class DecodingConfig:
     min_p: float = MISSING
     presence_penalty: float = MISSING
     repetition_penalty: float = MISSING
-
-
-@dataclass
-class ChatTemplateConfig:
-    enable_thinking: bool = MISSING
 
 
 @dataclass

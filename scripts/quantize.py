@@ -12,7 +12,6 @@ from omegaconf import MISSING
 from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from quantcoder.config import (
-    ChatTemplateConfig,
     CorpusConfig,
     ModelConfig,
     QuantizationConfig,
@@ -29,7 +28,6 @@ class QuantizeConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     corpus: CorpusConfig = MISSING
-    chat_template: ChatTemplateConfig = MISSING
     num_samples: int = MISSING
     max_seq_length: int = MISSING
     sample_seed: int = MISSING
@@ -72,7 +70,6 @@ def main(config: QuantizeConfig) -> None:
                 calibration_rows,
                 tokenizer=processor.tokenizer,
                 max_seq_length=config.max_seq_length,
-                enable_thinking=config.chat_template.enable_thinking,
             )
         }
     )

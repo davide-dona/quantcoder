@@ -1,6 +1,6 @@
-# The pass@k run: several answers per problem, with Qwen's non-thinking sampling.
+# The pass@k run: several answers per problem, with the sampling Qwen recommends.
 defaults:
-  - /serving/decoding@decoding: qwen_nonthinking
+  - /serving/decoding@decoding: qwen_recommended
   - _self_
 
 name: sampled

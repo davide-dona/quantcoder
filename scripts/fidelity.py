@@ -12,7 +12,6 @@ from quantcoder.benchmarks.fidelity.sequence_comparisons import (
 )
 from quantcoder.checkpoints import load_dense_checkpoint
 from quantcoder.config import (
-    ChatTemplateConfig,
     CorpusConfig,
     HfRepoConfig,
     ModelConfig,
@@ -32,7 +31,6 @@ class FidelityConfig:
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
     corpus: CorpusConfig = MISSING
-    chat_template: ChatTemplateConfig = MISSING
     num_sequences: int = MISSING
     max_seq_length: int = MISSING
     reference_gpus: list[int] = MISSING
@@ -70,7 +68,6 @@ def main(config: FidelityConfig) -> None:
         rows,
         tokenizer=tokenizer,
         max_seq_length=config.max_seq_length,
-        enable_thinking=config.chat_template.enable_thinking,
     )
 
     with run.open(

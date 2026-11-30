@@ -6,7 +6,6 @@ defaults:
   - /quantization/method: ???
   - /quantization/precision: ???
   - /corpus: magicoder_oss_instruct
-  - /chat_template: nonthinking
   - _self_
 
 # Every quantization method calibrates on the same samples, in the same order, at the same length.
