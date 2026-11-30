@@ -1,4 +1,3 @@
-import threading
 import time
 from dataclasses import dataclass
 from datetime import date
@@ -22,6 +21,7 @@ from quantcoder.config import (
     ServingConfig,
 )
 from quantcoder.model_variants import ModelVariant
+from quantcoder.progress import progress_printer
 from quantcoder.runs import open_run, write_json, write_run_record
 from quantcoder.serving.server import base_url
 
@@ -112,7 +112,7 @@ def main(config: LiveCodeBenchConfig) -> None:
             num_samples=config.num_samples,
             seed=config.seed,
             num_workers=config.num_workers,
-            on_answer=_progress(total=total, every=500, start=start),
+            on_answer=progress_printer(total=total, every=500, noun="answers"),
         )
         answering_seconds = time.perf_counter() - start
         generations = grade_answers(
@@ -128,24 +128,6 @@ def main(config: LiveCodeBenchConfig) -> None:
         )
 
     print(f"Run directory: {run_dir}")
-
-
-def _progress(*, total: int, every: int, start: float):
-    """Return a thread-safe callback that prints progress every `every` answers."""
-    lock = threading.Lock()
-    done = 0
-
-    def on_answer() -> None:
-        nonlocal done
-        with lock:
-            done += 1
-            if done % every == 0 or done == total:
-                print(
-                    f"  {done}/{total} answers  {time.perf_counter() - start:.0f}s",
-                    flush=True,
-                )
-
-    return on_answer
 
 
 if __name__ == "__main__":

@@ -1,5 +1,3 @@
-import time
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -25,6 +23,7 @@ from quantcoder.config import (
 from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
+from quantcoder.progress import progress_printer
 from quantcoder.runs import open_run, write_run_record
 
 
@@ -117,28 +116,13 @@ def main(config: FidelityConfig) -> None:
             candidate=candidate,
             corpus_indices=list(rows["corpus_index"]),
             input_ids=input_ids,
-            on_sequence=_progress(total=len(input_ids), every=64),
+            on_sequence=progress_printer(
+                total=len(input_ids), every=64, noun="sequences"
+            ),
         )
         comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
 
     print(f"Run directory: {run_dir}")
-
-
-def _progress(*, total: int, every: int) -> Callable[[], None]:
-    """Return a callback that prints progress every `every` sequences."""
-    start = time.perf_counter()
-    done = 0
-
-    def on_sequence() -> None:
-        nonlocal done
-        done += 1
-        if done % every == 0 or done == total:
-            print(
-                f"  {done}/{total} sequences  {time.perf_counter() - start:.0f}s",
-                flush=True,
-            )
-
-    return on_sequence
 
 
 def _load(
