@@ -49,7 +49,9 @@ ConfigStore.instance().store(name="livecodebench_schema", node=LiveCodeBenchConf
     version_base=None, config_path="../configs", config_name="stages/livecodebench"
 )
 def main(config: LiveCodeBenchConfig) -> None:
+    # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
+    # Check if the run directory already exists, to avoid re-running the same comparison
     run_dir = (
         Path(config.output_root)
         / "livecodebench"
@@ -60,6 +62,7 @@ def main(config: LiveCodeBenchConfig) -> None:
         print(f"Already complete, skipping: {run_dir}")
         return
 
+    # Download the LiveCodeBench problems
     dataset_dir = Path(
         snapshot_download(
             config.problems.hf_id,
@@ -68,12 +71,14 @@ def main(config: LiveCodeBenchConfig) -> None:
             allow_patterns="*.jsonl",
         )
     )
+    # Load the problems and filter them by date, as specified in the config.
     problems = load_problems(
         dataset_dir=dataset_dir,
         release_version=config.problems.release_version,
         start_date=date.fromisoformat(config.problems.start_date),
         end_date=date.fromisoformat(config.problems.end_date),
     )
+    # Create the OpenAI client for the model variant
     client = OpenAI(
         base_url=base_url(config.serving.vllm),
         api_key="EMPTY",
@@ -118,11 +123,10 @@ def main(config: LiveCodeBenchConfig) -> None:
         )
         generations.save(work_dir / Generations.FILE_NAME)
         write_json(
-            work_dir / "summary.json",
+            work_dir / "run_facts.json",
             {"answering_seconds": answering_seconds},
         )
 
-    print(f"Share of passing answers: {generations.frame['passed'].mean():.3f}")
     print(f"Run directory: {run_dir}")
 
 

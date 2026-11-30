@@ -71,7 +71,6 @@ def main(config: SweHarnessConfig) -> None:
         )
         resolutions.save(work_dir / Resolutions.FILE_NAME)
 
-    print(f"Resolved: {resolutions.frame['resolved'].mean():.3f}")
     print(f"Run directory: {run_dir}")
 
 

@@ -14,9 +14,8 @@ from transformers import (
     PreTrainedModel,
 )
 
-from quantcoder.benchmarks.fidelity import summary as fidelity_summary
-from quantcoder.benchmarks.fidelity.next_token import compare_next_tokens
-from quantcoder.benchmarks.fidelity.sequences import Sequences
+from quantcoder.benchmarks.fidelity.comparison import compare_models
+from quantcoder.benchmarks.fidelity.sequence_comparisons import SequenceComparisons
 from quantcoder.config import (
     CorpusConfig,
     HfRepoConfig,
@@ -50,20 +49,26 @@ ConfigStore.instance().store(name="fidelity_schema", node=FidelityConfig)
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/fidelity")
 def main(config: FidelityConfig) -> None:
+    # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     if model_variant.is_baseline:
         raise ValueError("The BF16 baseline is the reference: pick a quantized variant")
+
+    # Check if the run directory already exists, to avoid re-running the same comparison
     run_dir = Path(config.output_root) / "fidelity" / model_variant.name
     if run_dir.exists():
         print(f"Already complete, skipping: {run_dir}")
         return
 
+    # Download the reference and candidate weights, with their tokenizer.
     base = WeightSource(repo_id=config.model.hf_id, revision=config.model.revision)
     reference_dir = download_weights(base)
     candidate_dir = download_weights(
         model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id)
     )
     tokenizer = AutoTokenizer.from_pretrained(reference_dir)
+
+    # Load and encode the held-out sequences from the corpus
     rows = heldout_rows(
         hf_id=config.corpus.hf_id,
         revision=config.corpus.revision,
@@ -89,6 +94,7 @@ def main(config: FidelityConfig) -> None:
                 "gpu": torch.cuda.get_device_name(),
             },
         )
+        # Load the reference and candidate models, on their respective GPUs.
         reference = _load(
             weights_dir=reference_dir,
             gpus=config.reference_gpus,
@@ -105,21 +111,16 @@ def main(config: FidelityConfig) -> None:
         print(
             f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
         )
-        sequences = compare_next_tokens(
+        # Compare the two models on every sequence, one at a time, and save the results to disk
+        comparisons = compare_models(
             reference=reference,
             candidate=candidate,
-            row_ids=list(rows["row_id"]),
+            corpus_indices=list(rows["corpus_index"]),
             input_ids=input_ids,
             on_sequence=_progress(total=len(input_ids), every=64),
         )
-        sequences.save(work_dir / Sequences.FILE_NAME)
+        comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
 
-    fidelity = fidelity_summary.summarize(
-        sequences.frame.assign(**model_variant.identity())
-    ).iloc[0]
-    print(
-        f"KL {fidelity['kl_divergence']:.4f} nats/token, top-1 agreement {fidelity['top1_agreement']:.3f}"
-    )
     print(f"Run directory: {run_dir}")
 
 

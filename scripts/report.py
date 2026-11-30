@@ -7,7 +7,7 @@ from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
 from quantcoder.benchmarks.fidelity import summary as fidelity_summary
-from quantcoder.benchmarks.fidelity.sequences import Sequences
+from quantcoder.benchmarks.fidelity.sequence_comparisons import SequenceComparisons
 from quantcoder.benchmarks.livecodebench import summary as livecodebench_summary
 from quantcoder.benchmarks.livecodebench.generations import Generations
 from quantcoder.benchmarks.swe import summary as swe_summary
@@ -72,10 +72,12 @@ def main(config: ReportConfig) -> None:
         columns=Trajectories.COLUMNS,
         identity_columns=variant_columns,
     )
-    sequences = collect_runs(
+    comparisons = collect_runs(
         finished_runs(root / "fidelity"),
-        read=lambda run: Sequences.load(run / Sequences.FILE_NAME).frame,
-        columns=Sequences.COLUMNS,
+        read=lambda run: (
+            SequenceComparisons.load(run / SequenceComparisons.FILE_NAME).frame
+        ),
+        columns=SequenceComparisons.COLUMNS,
         identity_columns=variant_columns,
     )
     serve_runs = finished_runs(root / "serve")
@@ -125,7 +127,7 @@ def main(config: ReportConfig) -> None:
     )
     results = variant_results(
         memory=memory,
-        fidelity=fidelity_summary.summarize(sequences),
+        fidelity=fidelity_summary.summarize(comparisons),
         livecodebench=livecodebench,
         livecodebench_flips=flips_against_baseline(
             greedy, task_column="question_id", passed_column="passed"

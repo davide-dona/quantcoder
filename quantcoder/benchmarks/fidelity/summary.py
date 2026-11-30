@@ -6,18 +6,18 @@ from quantcoder.model_variants import ModelVariant
 _IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
 
 
-def summarize(sequences: pd.DataFrame) -> pd.DataFrame:
+def summarize(comparisons: pd.DataFrame) -> pd.DataFrame:
     """Summarize the fidelity runs, one row per variant, every token weighed alike.
 
     Args:
-        sequences: The compared sequences of every variant, with the variant's identity columns.
+        comparisons: The sequence comparisons of every variant, with the variant's identity columns.
 
     Returns:
         pd.DataFrame: For each variant, the KL divergence and top-1 agreement per prediction,
             and the perplexity of the text under the reference and the candidate model.
     """
     sums = (
-        sequences.groupby(_IDENTITY_COLUMNS, dropna=False)[
+        comparisons.groupby(_IDENTITY_COLUMNS, dropna=False)[
             [
                 "num_predictions",
                 "reference_nll",

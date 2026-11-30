@@ -48,7 +48,7 @@ def _load_shuffled(*, hf_id: str, revision: str, split_seed: int) -> Dataset:
         split_seed: The seed of the shuffle.
 
     Returns:
-        Dataset: Every row with its `row_id`, in shuffled order.
+        Dataset: Every row with its `corpus_index`, in shuffled order.
     """
     rows = load_dataset(hf_id, revision=revision, split="train")
     missing = {"problem", "solution"} - set(rows.column_names)
@@ -56,7 +56,7 @@ def _load_shuffled(*, hf_id: str, revision: str, split_seed: int) -> Dataset:
         raise ValueError(
             f"{hf_id} has no column {sorted(missing)}, found {rows.column_names}"
         )
-    rows = rows.add_column("row_id", list(range(len(rows))))
+    rows = rows.add_column("corpus_index", list(range(len(rows))))
     return rows.select(np.random.default_rng(split_seed).permutation(len(rows)))
 
 

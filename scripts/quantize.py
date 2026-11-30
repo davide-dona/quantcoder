@@ -117,15 +117,14 @@ def main(config: QuantizeConfig) -> None:
             path.stat().st_size for path in checkpoint_dir.glob("*.safetensors")
         )
         write_json(
-            work_dir / "summary.json",
+            work_dir / "run_facts.json",
             {
                 "checkpoint_bytes": checkpoint_bytes,
                 "quantization_seconds": seconds,
-                "calibration_row_ids": list(calibration_rows["row_id"]),
+                "calibration_corpus_indices": list(calibration_rows["corpus_index"]),
             },
         )
 
-    print(f"Quantized in {seconds:.0f}s, checkpoint {checkpoint_bytes / 1e9:.2f} GB")
     print(f"Run directory: {run_dir}")
 
 
