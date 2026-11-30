@@ -10,8 +10,8 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 ## Configuration
 
-- Every stage has its own Hydra config, so each run shows every parameter it used.
-- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, and the Hugging Face repo. A stage composes the groups it needs.
+- Every stage has its own Hydra config, so each run shows every parameter it used. Every value lives in the YAML configs; the schemas only type them.
+- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, thinking mode of the chat template, SWE-bench dataset, and the Hugging Face repo. A stage composes the groups it needs.
 - A variant's name is built from its parts (model, method, bit width, group size), as in `qwen3.5-9b-gptq-w4-g128`. The same name is its branch in the Hugging Face repo, so every stage rebuilds it the same way.
 
 ## Phase 1: Models
@@ -69,7 +69,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 The benchmark tools already write everything we need. We only write the parsers that read their outputs into one table per benchmark:
 
-- LiveCodeBench: the generations and their judgments.
+- LiveCodeBench: the answers and their test results.
 - SWE-agent: the trajectory file of each task, with every step, tool call and observation.
 - SWE-bench: the evaluation report of each task.
 - vLLM: the token counts and latency of each request, which a small middleware loaded into the server appends to a file.

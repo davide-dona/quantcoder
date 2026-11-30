@@ -1,17 +1,12 @@
+defaults:
+  - _defaults
+  - _self_
+
 name: gptq
-recipe:
-  - _target_: llmcompressor.modifiers.gptq.GPTQModifier
-    ignore: ${quantization.layers.ignore}
-    dampening_frac: 0.01
-    # Columns are processed in activation order, while each column keeps the group
-    # of its position, so the checkpoint needs no group index.
-    actorder: weight
-    config_groups:
-      decoder_linears:
-        targets: [Linear]
-        weights:
-          num_bits: ${quantization.precision.bits}
-          type: int
-          symmetric: true
-          strategy: group
-          group_size: ${quantization.precision.group_size}
+symmetric: true
+modifier:
+  _target_: llmcompressor.modifiers.gptq.GPTQModifier
+  dampening_frac: 0.01
+  # Columns are processed in activation order, while each column keeps the group
+  # of its position, so the checkpoint needs no group index.
+  actorder: weight

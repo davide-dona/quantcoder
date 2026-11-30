@@ -2,8 +2,6 @@ import pandas as pd
 
 from quantcoder.model_variants import ModelVariant
 
-_IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
-
 # The per-task measures of how the agent worked, averaged over tasks.
 _WORKFLOW_COLUMNS = [
     "steps",
@@ -19,25 +17,27 @@ _WORKFLOW_COLUMNS = [
 
 
 def summarize(
-    *, resolutions: pd.DataFrame, trajectories: pd.DataFrame, requests: pd.DataFrame
+    *, outcomes: pd.DataFrame, workflows: pd.DataFrame, requests: pd.DataFrame
 ) -> pd.DataFrame:
     """Summarize the SWE-bench runs, one row per variant.
 
     Args:
-        resolutions: The harness verdicts of every variant, with the variant's identity columns.
-        trajectories: The agent trajectories of every variant, with the variant's identity columns.
-        requests: The request log of the servers started for SWE-agent, with the variant's identity
-            columns. Each request is tied to its task through `prompt_key`.
+        outcomes: The harness outcomes of every variant, with the variant's identity columns.
+        workflows: The agent workflows of every variant, with the variant's identity columns.
+        requests: The request logs of every server, with the variant's identity columns. Each
+            request is tied to its task through `prompt_key`, so requests of other clients match no task.
 
     Returns:
-        pd.DataFrame: For each variant, the resolved rate and the mean of each workflow measure per
-            task. Tokens and model time are summed over the task's requests as the server logged them.
+        pd.DataFrame: For each variant, its identity, the resolved rate and the mean of each
+            workflow measure per task, each named with the `swe_` prefix. Tokens and model time are
+            summed over the task's requests as the server logged them.
     """
+    identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
     resolved_rate = (
-        resolutions.assign(resolved=resolutions["resolved"].astype(float))
-        .groupby(_IDENTITY_COLUMNS, dropna=False)["resolved"]
+        outcomes.assign(resolved=outcomes["resolved"].astype(float))
+        .groupby(identity_columns, dropna=False)["resolved"]
         .mean()
-        .rename("resolved_rate")
+        .rename("swe_resolved_rate")
         .reset_index()
     )
     per_task_requests = (
@@ -49,13 +49,11 @@ def summarize(
         )
         .reset_index()
     )
-    tasks = trajectories.merge(
-        per_task_requests, on=["variant", "prompt_key"], how="left"
-    )
-    workflow = (
-        tasks.groupby(_IDENTITY_COLUMNS, dropna=False)[_WORKFLOW_COLUMNS]
+    tasks = workflows.merge(per_task_requests, on=["variant", "prompt_key"], how="left")
+    workflow_means = (
+        tasks.groupby(identity_columns, dropna=False)[_WORKFLOW_COLUMNS]
         .mean()
-        .add_prefix("mean_")
+        .add_prefix("swe_")
         .reset_index()
     )
-    return resolved_rate.merge(workflow, on=_IDENTITY_COLUMNS, how="left")
+    return resolved_rate.merge(workflow_means, on=identity_columns, how="left")

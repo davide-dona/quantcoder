@@ -1,45 +1,53 @@
-import time
 from dataclasses import dataclass
-from datetime import date
 from importlib.metadata import version
-from pathlib import Path
 
 import hydra
-from huggingface_hub import snapshot_download
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING, OmegaConf
+from omegaconf import MISSING
 from openai import OpenAI
 
-from quantcoder.benchmarks.livecodebench.generations import Generations
-from quantcoder.benchmarks.livecodebench.grading import grade_answers
+from quantcoder.benchmarks.livecodebench.answers import (
+    Answers,
+    GeneratedAnswers,
+    evaluate_answers,
+)
 from quantcoder.benchmarks.livecodebench.problems import load_problems
 from quantcoder.benchmarks.livecodebench.sampling import sample_answers
 from quantcoder.config import (
+    DecodingConfig,
+    EndpointConfig,
     LiveCodeBenchProblemsConfig,
     ModelConfig,
     QuantizationConfig,
-    ServingConfig,
+    check_complete,
 )
 from quantcoder.model_variants import ModelVariant
 from quantcoder.progress import progress_printer
-from quantcoder.runs import open_run, write_json, write_run_record
+from quantcoder.runs.pipeline import LIVECODEBENCH
 from quantcoder.serving.server import base_url
+
+
+@dataclass
+class LiveCodeBenchRunConfig:
+    name: str = MISSING
+    num_samples: int = MISSING
+    decoding: DecodingConfig = MISSING
 
 
 @dataclass
 class LiveCodeBenchConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    serving: ServingConfig = MISSING
+    endpoint: EndpointConfig = MISSING
+    livecodebench_run: LiveCodeBenchRunConfig = MISSING
     problems: LiveCodeBenchProblemsConfig = MISSING
-    num_samples: int = 10
-    max_tokens: int = 8192
-    seed: int = 0
-    num_workers: int = 64
-    num_test_processes: int = 16
-    test_timeout_s: int = 6
-    request_timeout_s: float = 1800
-    output_root: str = "outputs"
+    max_tokens: int = MISSING
+    seed: int = MISSING
+    num_workers: int = MISSING
+    num_test_processes: int = MISSING
+    test_timeout_s: int = MISSING
+    request_timeout_s: float = MISSING
+    output_root: str = MISSING
 
 
 ConfigStore.instance().store(name="livecodebench_schema", node=LiveCodeBenchConfig)
@@ -49,85 +57,70 @@ ConfigStore.instance().store(name="livecodebench_schema", node=LiveCodeBenchConf
     version_base=None, config_path="../configs", config_name="stages/livecodebench"
 )
 def main(config: LiveCodeBenchConfig) -> None:
+    check_complete(config)
     # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    # Check if the run directory already exists, to avoid re-running the same comparison
-    run_dir = (
-        Path(config.output_root)
-        / "livecodebench"
-        / model_variant.name
-        / config.serving.decoding.name
+    livecodebench_run = config.livecodebench_run
+    # Skip the run if this variant already has one of this kind
+    run = LIVECODEBENCH.run_of(
+        output_root=config.output_root,
+        variant=model_variant,
+        run_kind=livecodebench_run.name,
     )
-    if run_dir.exists():
-        print(f"Already complete, skipping: {run_dir}")
+    if run.is_finished:
+        print(f"Already complete, skipping: {run.dir}")
         return
 
-    # Download the LiveCodeBench problems
-    dataset_dir = Path(
-        snapshot_download(
-            config.problems.hf_id,
-            repo_type="dataset",
-            revision=config.problems.revision,
-            allow_patterns="*.jsonl",
-        )
-    )
-    # Load the problems and filter them by date, as specified in the config.
-    problems = load_problems(
-        dataset_dir=dataset_dir,
-        release_version=config.problems.release_version,
-        start_date=date.fromisoformat(config.problems.start_date),
-        end_date=date.fromisoformat(config.problems.end_date),
-    )
-    # Create the OpenAI client for the model variant
+    # Load the problems of the date window, and a client of the variant's server
+    problems = load_problems(config.problems)
     client = OpenAI(
-        base_url=base_url(config.serving.vllm),
+        base_url=base_url(config.endpoint),
         api_key="EMPTY",
         timeout=config.request_timeout_s,
         max_retries=5,
     )
 
-    with open_run(run_dir) as work_dir:
-        write_run_record(
-            work_dir,
-            stage="livecodebench",
-            resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity={
-                **model_variant.identity(),
-                "decoding": config.serving.decoding.name,
-            },
-            environment={"livecodebench_version": version("livecodebench")},
-        )
-        total = len(problems) * config.num_samples
-        print(
-            f"{model_variant.name}: {len(problems)} problems x {config.num_samples} samples "
-            f"({config.serving.decoding.name})"
-        )
-        start = time.perf_counter()
-        answers = sample_answers(
+    with run.resume(
+        config=config,
+        environment={"livecodebench_version": version("livecodebench")},
+    ) as work_dir:
+        # Answers generated by an earlier attempt are tested again rather than sampled again.
+        generated_path = work_dir / GeneratedAnswers.FILE_NAME
+        if generated_path.exists():
+            generated = GeneratedAnswers.load(generated_path)
+        else:
+            print(
+                f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_samples} "
+                f"samples ({livecodebench_run.name})"
+            )
+            # Sample the answers to every problem from the server, and save them before testing
+            generated = sample_answers(
+                problems=problems,
+                client=client,
+                model=model_variant.name,
+                decoding=livecodebench_run.decoding,
+                max_tokens=config.max_tokens,
+                num_samples=livecodebench_run.num_samples,
+                seed=config.seed,
+                num_workers=config.num_workers,
+                on_answer=progress_printer(
+                    total=len(problems) * livecodebench_run.num_samples,
+                    every=500,
+                    noun="answers",
+                ),
+            )
+            generated.save(generated_path)
+        # Run LiveCodeBench's tests on every answer, and save the answers with their results
+        answers = evaluate_answers(
             problems=problems,
-            client=client,
-            model=model_variant.name,
-            decoding=config.serving.decoding,
-            max_tokens=config.max_tokens,
-            num_samples=config.num_samples,
-            seed=config.seed,
-            num_workers=config.num_workers,
-            on_answer=progress_printer(total=total, every=500, noun="answers"),
-        )
-        answering_seconds = time.perf_counter() - start
-        generations = grade_answers(
-            problems=problems,
-            answers=answers,
+            answers=generated,
             num_processes=config.num_test_processes,
             timeout_s=config.test_timeout_s,
         )
-        generations.save(work_dir / Generations.FILE_NAME)
-        write_json(
-            work_dir / "run_facts.json",
-            {"answering_seconds": answering_seconds},
-        )
+        answers.save(work_dir / Answers.FILE_NAME)
+        generated_path.unlink()
 
-    print(f"Run directory: {run_dir}")
+    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

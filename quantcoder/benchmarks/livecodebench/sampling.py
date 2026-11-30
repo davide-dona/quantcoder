@@ -1,13 +1,13 @@
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
-import pandas as pd
 from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
 from lcb_runner.lm_styles import LMStyle
 from lcb_runner.prompts.code_generation import format_prompt_generation
 from lcb_runner.utils.extraction_utils import extract_code
 from openai import OpenAI
 
+from quantcoder.benchmarks.livecodebench.answers import GeneratedAnswers
 from quantcoder.config import DecodingConfig
 
 # The prompt and the code extraction LiveCodeBench uses for chat models served behind an OpenAI API.
@@ -25,7 +25,7 @@ def sample_answers(
     seed: int,
     num_workers: int,
     on_answer: Callable[[], None],
-) -> pd.DataFrame:
+) -> GeneratedAnswers:
     """Ask the server for `num_samples` answers to each problem, one request per answer.
 
     One request per answer gives the token count of each answer. Each request carries its
@@ -43,8 +43,7 @@ def sample_answers(
         on_answer: Called after each answer, to report progress.
 
     Returns:
-        pd.DataFrame: One row per answer with the problem's fields, `sample_index`, `output`,
-            `code`, `prompt_tokens`, `completion_tokens` and `finish_reason`.
+        GeneratedAnswers: One row per answer.
     """
 
     def answer(problem_index: int, sample_index: int) -> dict:
@@ -85,4 +84,4 @@ def sample_answers(
     ]
     with ThreadPoolExecutor(max_workers=num_workers) as executor:
         rows = list(executor.map(lambda job: answer(*job), jobs))
-    return pd.DataFrame(rows)
+    return GeneratedAnswers.from_rows(rows)

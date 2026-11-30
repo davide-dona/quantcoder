@@ -1,28 +1,31 @@
-import subprocess
 from dataclasses import dataclass
 from importlib.metadata import version
-from pathlib import Path
 
 import hydra
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING, OmegaConf
+from omegaconf import MISSING
 
-from quantcoder.benchmarks.swe.harness import report_path, run_evaluation_command
-from quantcoder.benchmarks.swe.resolutions import Resolutions, read_run_report
-from quantcoder.config import ModelConfig, QuantizationConfig
+from quantcoder.benchmarks.swe.agent import predictions_path
+from quantcoder.benchmarks.swe.harness import evaluate_patches
+from quantcoder.benchmarks.swe.outcomes import Outcomes
+from quantcoder.config import (
+    ModelConfig,
+    QuantizationConfig,
+    SweBenchConfig,
+    check_complete,
+)
 from quantcoder.model_variants import ModelVariant
-from quantcoder.runs import open_run, write_run_record
+from quantcoder.runs.pipeline import SWE_AGENT, SWE_HARNESS
 
 
 @dataclass
 class SweHarnessConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
-    dataset_name: str = "princeton-nlp/SWE-bench_Verified"
-    split: str = "test"
-    max_workers: int = 8
-    timeout_s: int = 1800
-    output_root: str = "outputs"
+    swe_bench: SweBenchConfig = MISSING
+    max_workers: int = MISSING
+    timeout_s: int = MISSING
+    output_root: str = MISSING
 
 
 ConfigStore.instance().store(name="swe_harness_schema", node=SweHarnessConfig)
@@ -32,46 +35,32 @@ ConfigStore.instance().store(name="swe_harness_schema", node=SweHarnessConfig)
     version_base=None, config_path="../configs", config_name="stages/swe_harness"
 )
 def main(config: SweHarnessConfig) -> None:
+    check_complete(config)
+    # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    predictions_path = (
-        Path(config.output_root)
-        / "swe_agent"
-        / model_variant.name
-        / "trajectories"
-        / "preds.json"
-    ).resolve()
-    run_dir = Path(config.output_root) / "swe_harness" / model_variant.name
-    if run_dir.exists():
-        print(f"Already complete, skipping: {run_dir}")
+    # Find the agent run whose patches are evaluated, and skip the variant if they already are
+    agent_run = SWE_AGENT.run_of(output_root=config.output_root, variant=model_variant)
+    run = SWE_HARNESS.run_of(output_root=config.output_root, variant=model_variant)
+    if run.is_finished:
+        print(f"Already complete, skipping: {run.dir}")
         return
 
-    with open_run(run_dir) as work_dir:
-        write_run_record(
-            work_dir,
-            stage="swe_harness",
-            resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity=model_variant.identity(),
-            environment={"swebench_version": version("swebench")},
-        )
+    with run.open(
+        config=config, environment={"swebench_version": version("swebench")}
+    ) as work_dir:
         print(f"Evaluating the patches of {model_variant.name}")
-        subprocess.run(
-            run_evaluation_command(
-                dataset_name=config.dataset_name,
-                split=config.split,
-                predictions_path=predictions_path,
-                max_workers=config.max_workers,
-                timeout_s=config.timeout_s,
-                run_id=model_variant.name,
-            ),
-            check=True,
-            cwd=work_dir,
+        # Run the SWE-bench harness on the patches, and save the outcome of every task
+        outcomes = evaluate_patches(
+            swe_bench=config.swe_bench,
+            predictions_path=predictions_path(agent_run.dir),
+            max_workers=config.max_workers,
+            timeout_s=config.timeout_s,
+            run_id=model_variant.name,
+            work_dir=work_dir,
         )
-        resolutions = read_run_report(
-            report_path(work_dir=work_dir, run_id=model_variant.name)
-        )
-        resolutions.save(work_dir / Resolutions.FILE_NAME)
+        outcomes.save(work_dir / Outcomes.FILE_NAME)
 
-    print(f"Run directory: {run_dir}")
+    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

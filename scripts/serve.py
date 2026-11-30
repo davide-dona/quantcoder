@@ -1,25 +1,26 @@
-import json
 import signal
 import sys
 from dataclasses import dataclass
-from datetime import datetime
 from importlib.metadata import version
-from pathlib import Path
 
 import hydra
 import torch
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING, OmegaConf
+from omegaconf import MISSING
 
 from quantcoder.config import (
+    ChatTemplateConfig,
+    ContextConfig,
+    EndpointConfig,
     HfRepoConfig,
     ModelConfig,
     QuantizationConfig,
-    ServingConfig,
+    VllmConfig,
+    check_complete,
 )
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
-from quantcoder.runs import write_run_record
+from quantcoder.runs.pipeline import SERVE
 from quantcoder.serving.memory_footprint import MemoryFootprint
 from quantcoder.serving.request_log import RequestLog
 from quantcoder.serving.server import VllmServer
@@ -30,10 +31,12 @@ class ServeConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
-    serving: ServingConfig = MISSING
-    session: str = MISSING
-    startup_timeout_s: float = 1800
-    output_root: str = "outputs"
+    vllm: VllmConfig = MISSING
+    endpoint: EndpointConfig = MISSING
+    context: ContextConfig = MISSING
+    chat_template: ChatTemplateConfig = MISSING
+    startup_timeout_s: float = MISSING
+    output_root: str = MISSING
 
 
 ConfigStore.instance().store(name="serve_schema", node=ServeConfig)
@@ -41,43 +44,39 @@ ConfigStore.instance().store(name="serve_schema", node=ServeConfig)
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/serve")
 def main(config: ServeConfig) -> None:
+    check_complete(config)
+    # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    vllm = config.serving.vllm
-    source = model_variant.weight_source(
-        base=WeightSource(repo_id=config.model.hf_id, revision=config.model.revision),
-        hf_repo_id=config.hf_repo.repo_id,
+    # Download the variant's weights: the official checkpoint for BF16, its branch otherwise
+    weights_dir = download_weights(
+        model_variant.weight_source(
+            base=WeightSource.from_config(config.model),
+            hf_repo_id=config.hf_repo.repo_id,
+        )
     )
-    weights_dir = download_weights(source)
-    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir = (
-        Path(config.output_root)
-        / "serve"
-        / model_variant.name
-        / config.session
-        / run_id
-    )
-    run_dir.mkdir(parents=True)
-    write_run_record(
-        run_dir,
-        stage="serve",
-        resolved_config=OmegaConf.to_yaml(config, resolve=True),
-        identity={**model_variant.identity(), "session": config.session},
+    # Create a new timestamped run for this server, with its record
+    run_dir = SERVE.run_of(
+        output_root=config.output_root, variant=model_variant
+    ).create(
+        config=config,
         environment={
-            "weights_repo": source.repo_id,
             "weights_commit": weights_dir.name,
             "vllm_version": version("vllm"),
             "gpus": [
                 torch.cuda.get_device_name(index)
                 for index in range(torch.cuda.device_count())
             ],
-            "tensor_parallel_size": vllm.tensor_parallel_size,
         },
     )
 
+    # Start the server, which appends every request to the run's request log
     with VllmServer.start(
         weights_dir=weights_dir,
         served_model_name=model_variant.name,
-        vllm=vllm,
+        vllm=config.vllm,
+        endpoint=config.endpoint,
+        context=config.context,
+        chat_template=config.chat_template,
         log_path=run_dir / "server.log",
         request_log_path=run_dir / RequestLog.FILE_NAME,
     ) as server:
@@ -86,14 +85,14 @@ def main(config: ServeConfig) -> None:
         )
         signal.signal(signal.SIGTERM, lambda *_: server.terminate())
         server.wait_until_ready(config.startup_timeout_s)
+        # Once loaded, save the memory the variant needs at the full context
         MemoryFootprint.of(
+            weights_dir=weights_dir,
             loaded_weights_gib=server.read_loaded_weights_gib(),
-            architecture=json.loads((weights_dir / "config.json").read_text())[
-                "text_config"
-            ],
-            max_model_len=vllm.max_model_len,
+            max_model_len=config.context.max_model_len,
         ).save(run_dir / MemoryFootprint.FILE_NAME)
         print(f"Ready: {model_variant.name}")
+        # Serve until the server is stopped
         exit_code = server.wait_until_exit()
     sys.exit(exit_code)
 

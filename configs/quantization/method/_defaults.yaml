@@ -1,0 +1,5 @@
+# What every method shares: the layers left in BF16, and no preparation before the weights are rounded.
+ignore:
+  - lm_head
+  - re:.*visual.*
+preparation: []

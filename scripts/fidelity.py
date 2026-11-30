@@ -1,30 +1,29 @@
-from dataclasses import dataclass, field
-from pathlib import Path
+from dataclasses import dataclass
 
 import hydra
 import torch
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING, OmegaConf
-from transformers import (
-    AutoModelForImageTextToText,
-    AutoTokenizer,
-    CompressedTensorsConfig,
-    PreTrainedModel,
-)
+from omegaconf import MISSING
+from transformers import AutoTokenizer
 
-from quantcoder.benchmarks.fidelity.comparison import compare_models
-from quantcoder.benchmarks.fidelity.sequence_comparisons import SequenceComparisons
+from quantcoder.benchmarks.fidelity.sequence_comparisons import (
+    SequenceComparisons,
+    compare_models,
+)
+from quantcoder.checkpoints import load_dense_checkpoint
 from quantcoder.config import (
+    ChatTemplateConfig,
     CorpusConfig,
     HfRepoConfig,
     ModelConfig,
     QuantizationConfig,
+    check_complete,
 )
 from quantcoder.corpus import encode_rows, heldout_rows
 from quantcoder.hub import download_weights
 from quantcoder.model_variants import ModelVariant, WeightSource
 from quantcoder.progress import progress_printer
-from quantcoder.runs import open_run, write_run_record
+from quantcoder.runs.pipeline import FIDELITY
 
 
 @dataclass
@@ -33,14 +32,13 @@ class FidelityConfig:
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
     corpus: CorpusConfig = MISSING
-    num_sequences: int = 256
-    max_seq_length: int = 2048
-    enable_thinking: bool = False
-    # The GPUs of each model. A 27B model in BF16 needs two.
-    reference_gpus: list[int] = field(default_factory=lambda: [0])
-    candidate_gpus: list[int] = field(default_factory=lambda: [1])
-    memory_per_gpu: str = "60GiB"
-    output_root: str = "outputs"
+    chat_template: ChatTemplateConfig = MISSING
+    num_sequences: int = MISSING
+    max_seq_length: int = MISSING
+    reference_gpus: list[int] = MISSING
+    candidate_gpus: list[int] = MISSING
+    memory_per_gpu: str = MISSING
+    output_root: str = MISSING
 
 
 ConfigStore.instance().store(name="fidelity_schema", node=FidelityConfig)
@@ -48,69 +46,56 @@ ConfigStore.instance().store(name="fidelity_schema", node=FidelityConfig)
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/fidelity")
 def main(config: FidelityConfig) -> None:
+    check_complete(config)
     # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     if model_variant.is_baseline:
         raise ValueError("The BF16 baseline is the reference: pick a quantized variant")
-
-    # Check if the run directory already exists, to avoid re-running the same comparison
-    run_dir = Path(config.output_root) / "fidelity" / model_variant.name
-    if run_dir.exists():
-        print(f"Already complete, skipping: {run_dir}")
+    # Skip the variant if its comparison already finished
+    run = FIDELITY.run_of(output_root=config.output_root, variant=model_variant)
+    if run.is_finished:
+        print(f"Already complete, skipping: {run.dir}")
         return
 
-    # Download the reference and candidate weights, with their tokenizer.
-    base = WeightSource(repo_id=config.model.hf_id, revision=config.model.revision)
+    # Download the reference and candidate weights, and the tokenizer they share
+    base = WeightSource.from_config(config.model)
     reference_dir = download_weights(base)
     candidate_dir = download_weights(
         model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id)
     )
     tokenizer = AutoTokenizer.from_pretrained(reference_dir)
-
-    # Load and encode the held-out sequences from the corpus
-    rows = heldout_rows(
-        hf_id=config.corpus.hf_id,
-        revision=config.corpus.revision,
-        split_seed=config.corpus.split_seed,
-        heldout_size=config.corpus.heldout_size,
-    ).select(range(config.num_sequences))
+    # Load and encode the held-out sequences of the corpus
+    rows = heldout_rows(config.corpus).select(range(config.num_sequences))
     input_ids = encode_rows(
         rows,
         tokenizer=tokenizer,
         max_seq_length=config.max_seq_length,
-        enable_thinking=config.enable_thinking,
+        enable_thinking=config.chat_template.enable_thinking,
     )
 
-    with open_run(run_dir) as work_dir:
-        write_run_record(
-            work_dir,
-            stage="fidelity",
-            resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity=model_variant.identity(),
-            environment={
-                "reference_commit": reference_dir.name,
-                "candidate_commit": candidate_dir.name,
-                "gpu": torch.cuda.get_device_name(),
-            },
-        )
-        # Load the reference and candidate models, on their respective GPUs.
-        reference = _load(
-            weights_dir=reference_dir,
+    with run.open(
+        config=config,
+        environment={
+            "reference_commit": reference_dir.name,
+            "candidate_commit": candidate_dir.name,
+            "gpu": torch.cuda.get_device_name(),
+        },
+    ) as work_dir:
+        # Load the reference and candidate models, each on its own GPUs
+        reference = load_dense_checkpoint(
+            reference_dir,
             gpus=config.reference_gpus,
             memory_per_gpu=config.memory_per_gpu,
-            decompress=False,
         )
-        candidate = _load(
-            weights_dir=candidate_dir,
+        candidate = load_dense_checkpoint(
+            candidate_dir,
             gpus=config.candidate_gpus,
             memory_per_gpu=config.memory_per_gpu,
-            decompress=True,
         )
-
         print(
             f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
         )
-        # Compare the two models on every sequence, one at a time, and save the results to disk
+        # Compare the two models on every sequence, one at a time, and save the sums
         comparisons = compare_models(
             reference=reference,
             candidate=candidate,
@@ -122,25 +107,7 @@ def main(config: FidelityConfig) -> None:
         )
         comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
 
-    print(f"Run directory: {run_dir}")
-
-
-def _load(
-    *, weights_dir: Path, gpus: list[int], memory_per_gpu: str, decompress: bool
-) -> PreTrainedModel:
-    """Load a model in BF16 spread over the given GPUs only, decompressing a quantized checkpoint to dense weights."""
-    model = AutoModelForImageTextToText.from_pretrained(
-        weights_dir,
-        dtype=torch.bfloat16,
-        device_map="auto",
-        max_memory={gpu: memory_per_gpu for gpu in gpus},
-        **(
-            {"quantization_config": CompressedTensorsConfig(run_compressed=False)}
-            if decompress
-            else {}
-        ),
-    )
-    return model.eval()
+    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

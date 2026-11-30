@@ -1,8 +1,6 @@
-import json
 from pathlib import Path
 
-import pandas as pd
-
+from quantcoder.json_files import read_json
 from quantcoder.tables import ParquetTable
 
 # The run report's id lists, in the order a task is looked up: a task is in exactly one.
@@ -15,10 +13,10 @@ _OUTCOMES = {
 }
 
 
-class Resolutions(ParquetTable):
-    """One row per SWE-bench task, with the harness's verdict on the agent's patch."""
+class Outcomes(ParquetTable):
+    """One row per SWE-bench task, with the harness's outcome for the agent's patch."""
 
-    FILE_NAME = "resolutions.parquet"
+    FILE_NAME = "outcomes.parquet"
     COLUMNS = {
         "instance_id": "string",
         "outcome": "string",  # a value of `_OUTCOMES`
@@ -26,16 +24,16 @@ class Resolutions(ParquetTable):
     }
 
 
-def read_run_report(path: Path) -> Resolutions:
-    """Read the run report the SWE-bench harness writes as `results.json`.
+def read_outcomes(path: Path) -> Outcomes:
+    """Read the outcome of every task from the run report the SWE-bench harness writes as `results.json`.
 
     Args:
         path: The report file.
 
     Returns:
-        Resolutions: One row per task of the dataset.
+        Outcomes: One row per task of the dataset.
     """
-    report = json.loads(path.read_text())
+    report = read_json(path)
     rows = [
         {
             "instance_id": instance_id,
@@ -45,4 +43,4 @@ def read_run_report(path: Path) -> Resolutions:
         for key, outcome in _OUTCOMES.items()
         for instance_id in report[key]
     ]
-    return Resolutions(pd.DataFrame(rows, columns=list(Resolutions.COLUMNS)))
+    return Outcomes.from_rows(rows)

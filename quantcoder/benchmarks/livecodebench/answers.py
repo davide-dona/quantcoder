@@ -1,21 +1,61 @@
+from __future__ import annotations
+
 import ast
 import json
-from typing import Literal
+from typing import TYPE_CHECKING
 
-import pandas as pd
-from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
-from lcb_runner.evaluation.compute_code_generation_metrics import codegen_metrics
+from quantcoder.tables import ParquetTable
 
-from quantcoder.benchmarks.livecodebench.generations import Generations
+if TYPE_CHECKING:
+    from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
+
+# Why an answer failed, or `passed`.
+FAILURE_TYPES = (
+    "passed",
+    "no_code",
+    "syntax_error",
+    "wrong_answer",
+    "runtime_error",
+    "time_limit",
+    "runner_error",
+)
 
 
-def grade_answers(
+class GeneratedAnswers(ParquetTable):
+    """Every sampled answer of one run, one row per problem and sample, before it is tested."""
+
+    FILE_NAME = "generated_answers.parquet"
+    COLUMNS = {
+        "question_id": "string",
+        "platform": "string",
+        "difficulty": "string",
+        "contest_date": "datetime64[ns]",
+        "sample_index": "int64",
+        "output": "string",
+        "code": "string",
+        "prompt_tokens": "int64",
+        "completion_tokens": "int64",
+        "finish_reason": "string",
+    }
+
+
+class Answers(ParquetTable):
+    """Every sampled answer of one run, one row per problem and sample, with its test result."""
+
+    FILE_NAME = "answers.parquet"
+    COLUMNS = GeneratedAnswers.COLUMNS | {
+        "passed": "bool",
+        "failure_type": "string",  # one of `FAILURE_TYPES`
+    }
+
+
+def evaluate_answers(
     *,
     problems: list[CodeGenerationProblem],
-    answers: pd.DataFrame,
+    answers: GeneratedAnswers,
     num_processes: int,
     timeout_s: int,
-) -> Generations:
+) -> Answers:
     """Run LiveCodeBench's tests on every answer and classify each failure.
 
     Args:
@@ -25,9 +65,13 @@ def grade_answers(
         timeout_s: The time limit of each test, in seconds.
 
     Returns:
-        Generations: The answers with `passed` and `failure_type`.
+        Answers: The answers with `passed` and `failure_type`.
     """
-    answers = answers.sort_values(["question_id", "sample_index"], ignore_index=True)
+    from lcb_runner.evaluation.compute_code_generation_metrics import codegen_metrics
+
+    answers = answers.frame.sort_values(
+        ["question_id", "sample_index"], ignore_index=True
+    )
     codes_per_problem = answers.groupby("question_id", sort=True)["code"].apply(list)
     codes = [codes_per_problem[problem.question_id] for problem in problems]
     _, results, metadata = codegen_metrics(
@@ -48,26 +92,16 @@ def grade_answers(
     # An answer passes when every test passed, the rule of LiveCodeBench's own pass@k.
     answers["passed"] = [all(result > 0 for result in tests) for tests in test_results]
     answers["failure_type"] = [
-        classify_failure(code=code, passed=passed, metadata=meta)
+        _classify_failure(code=code, passed=passed, metadata=meta)
         for code, passed, meta in zip(
             answers["code"], answers["passed"], test_metadata, strict=True
         )
     ]
-    return Generations(answers)
+    return Answers(answers)
 
-#TODO: Why isn't it a private function? It is only used in this file. 
-def classify_failure(
-    *, code: str, passed: bool, metadata: dict
-) -> Literal[
-    "passed",
-    "no_code",
-    "syntax_error",
-    "wrong_answer",
-    "runtime_error",
-    "time_limit",
-    "runner_error",
-]:
-    """Name why an answer failed, from its code and LiveCodeBench's grading metadata.
+
+def _classify_failure(*, code: str, passed: bool, metadata: dict) -> str:
+    """Name why an answer failed, from its code and LiveCodeBench's evaluation metadata.
 
     LiveCodeBench reports code that does not compile as a runtime error, so syntax errors
     are found here by parsing the code first.
@@ -75,10 +109,10 @@ def classify_failure(
     Args:
         code: The code extracted from the answer.
         passed: Whether every test passed.
-        metadata: The grader's metadata for the answer, with an `error_code` when a test failed.
+        metadata: The evaluator's metadata for the answer, with an `error_code` when a test failed.
 
     Returns:
-        str: Why the answer failed, or `passed`.
+        str: One of `FAILURE_TYPES`.
     """
     if passed:
         return "passed"
@@ -88,7 +122,7 @@ def classify_failure(
         ast.parse(code)
     except SyntaxError:
         return "syntax_error"
-    # The grader marks each test with True or a negative error code.
+    # The evaluator marks each test with True or a negative error code.
     error_codes = {
         -1: "time_limit",
         -2: "wrong_answer",

@@ -1,14 +1,18 @@
 from dataclasses import dataclass
-from pathlib import Path
 
 import hydra
 from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING, OmegaConf
+from omegaconf import MISSING
 
-from quantcoder.config import HfRepoConfig, ModelConfig, QuantizationConfig
+from quantcoder.config import (
+    HfRepoConfig,
+    ModelConfig,
+    QuantizationConfig,
+    check_complete,
+)
 from quantcoder.hub import publish_variant
 from quantcoder.model_variants import ModelVariant
-from quantcoder.runs import open_run, read_run_record, write_json, write_run_record
+from quantcoder.runs.pipeline import QUANTIZE, UPLOAD, checkpoint_dir
 
 
 @dataclass
@@ -16,7 +20,7 @@ class UploadConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     hf_repo: HfRepoConfig = MISSING
-    output_root: str = "outputs"
+    output_root: str = MISSING
 
 
 ConfigStore.instance().store(name="upload_schema", node=UploadConfig)
@@ -24,36 +28,28 @@ ConfigStore.instance().store(name="upload_schema", node=UploadConfig)
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/upload")
 def main(config: UploadConfig) -> None:
+    check_complete(config)
+    # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    quantize_dir = Path(config.output_root) / "quantize" / model_variant.name
-    run_dir = Path(config.output_root) / "upload" / model_variant.name
-    if run_dir.exists():
-        print(f"Already complete, skipping: {run_dir}")
+    # Find the quantize run that holds the checkpoint, and skip the variant if it is already uploaded
+    quantize_run = QUANTIZE.run_of(
+        output_root=config.output_root, variant=model_variant
+    )
+    run = UPLOAD.run_of(output_root=config.output_root, variant=model_variant)
+    if run.is_finished:
+        print(f"Already complete, skipping: {run.dir}")
         return
 
-    with open_run(run_dir) as work_dir:
-        write_run_record(
-            work_dir,
-            stage="upload",
-            resolved_config=OmegaConf.to_yaml(config, resolve=True),
-            identity=model_variant.identity(),
-            environment={
-                "quantize_git_revision": read_run_record(quantize_dir)["git_revision"]
-            },
-        )
+    with run.open(
+        config=config,
+        environment={"quantize_git_revision": quantize_run.record()["git_revision"]},
+    ):
         print(f"Uploading {model_variant.name} to {config.hf_repo.repo_id}")
+        # Publish the checkpoint to the variant's branch of the variants repo
         commit = publish_variant(
-            checkpoint_dir=quantize_dir / "checkpoint",
+            checkpoint_dir=checkpoint_dir(quantize_run.dir),
             repo_id=config.hf_repo.repo_id,
             branch=model_variant.name,
-        )
-        write_json(
-            work_dir / "upload.json",
-            {
-                "repo_id": config.hf_repo.repo_id,
-                "branch": model_variant.name,
-                "commit": commit,
-            },
         )
 
     print(f"Uploaded {model_variant.name} at commit {commit}")

@@ -1,9 +1,11 @@
 import json
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import ClassVar, Self
+from typing import Any, ClassVar, Self
 
 import pandas as pd
+
+from quantcoder.json_files import read_json
 
 
 class Table(ABC):
@@ -20,6 +22,18 @@ class Table(ABC):
             frame: A frame that has every column of `COLUMNS`.
         """
         self.frame = frame[list(self.COLUMNS)].astype(self.COLUMNS)
+
+    @classmethod
+    def from_rows(cls, rows: list[dict[str, Any]]) -> Self:
+        """Build the table from one dictionary per row.
+
+        Args:
+            rows: The rows, keyed by column. A column missing from a row is read as null.
+
+        Returns:
+            Self: The table.
+        """
+        return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
 
     @abstractmethod
     def save(self, path: Path) -> None:
@@ -91,5 +105,30 @@ class JsonlTable(Table):
         Returns:
             Self: The table.
         """
-        rows = [json.loads(line) for line in path.read_text().splitlines() if line]
-        return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
+        return cls.from_rows(
+            [json.loads(line) for line in path.read_text().splitlines() if line]
+        )
+
+
+class JsonRowTable(Table):
+    """A table of a single row, saved as one JSON object."""
+
+    def save(self, path: Path) -> None:
+        """Write the table.
+
+        Args:
+            path: The JSON file to write.
+        """
+        path.write_text(self.frame.iloc[0].to_json(indent=2) + "\n")
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Read a table written by `save`.
+
+        Args:
+            path: The JSON file to read.
+
+        Returns:
+            Self: The table.
+        """
+        return cls.from_rows([read_json(path)])

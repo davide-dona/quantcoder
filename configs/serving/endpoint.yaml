@@ -1,0 +1,4 @@
+# @package endpoint
+# Where clients reach the server. Through an SSH tunnel, the same address on the client's machine.
+host: 127.0.0.1
+port: 8000

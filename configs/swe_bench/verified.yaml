@@ -1,0 +1,3 @@
+# Both the agent and the harness load the tasks from this dataset.
+hf_id: princeton-nlp/SWE-bench_Verified
+split: test

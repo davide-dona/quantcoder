@@ -2,62 +2,45 @@ import numpy as np
 from datasets import Dataset, load_dataset
 from transformers import PreTrainedTokenizerBase
 
+from quantcoder.config import CorpusConfig
 
-def calibration_pool(
-    *, hf_id: str, revision: str, split_seed: int, heldout_size: int
-) -> Dataset:
+
+def calibration_pool(corpus: CorpusConfig) -> Dataset:
     """Load the rows of the corpus that calibration samples are drawn from.
 
     Args:
-        hf_id: The dataset's Hub id.
-        revision: The pinned dataset commit.
-        split_seed: The seed of the shuffle that decides which rows are held out.
-        heldout_size: The number of rows held out.
+        corpus: The corpus, with the seed and size of the held-out split.
 
     Returns:
         Dataset: Every row that is not held out.
     """
-    rows = _load_shuffled(hf_id=hf_id, revision=revision, split_seed=split_seed)
-    return rows.select(range(len(rows) - heldout_size))
+    rows = _load_shuffled(corpus)
+    return rows.select(range(len(rows) - corpus.heldout_size))
 
 
-def heldout_rows(
-    *, hf_id: str, revision: str, split_seed: int, heldout_size: int
-) -> Dataset:
+def heldout_rows(corpus: CorpusConfig) -> Dataset:
     """Load the rows of the corpus that are never used for calibration.
 
     Args:
-        hf_id: The dataset's Hub id.
-        revision: The pinned dataset commit.
-        split_seed: The seed of the shuffle that decides which rows are held out.
-        heldout_size: The number of rows held out.
+        corpus: The corpus, with the seed and size of the held-out split.
 
     Returns:
         Dataset: The held-out rows.
     """
-    rows = _load_shuffled(hf_id=hf_id, revision=revision, split_seed=split_seed)
-    return rows.select(range(len(rows) - heldout_size, len(rows)))
+    rows = _load_shuffled(corpus)
+    return rows.select(range(len(rows) - corpus.heldout_size, len(rows)))
 
 
-def _load_shuffled(*, hf_id: str, revision: str, split_seed: int) -> Dataset:
-    """Load the corpus of coding problems with solutions, number its rows, and shuffle them.
-
-    Args:
-        hf_id: The dataset's Hub id.
-        revision: The pinned dataset commit.
-        split_seed: The seed of the shuffle.
-
-    Returns:
-        Dataset: Every row with its `corpus_index`, in shuffled order.
-    """
-    rows = load_dataset(hf_id, revision=revision, split="train")
+def _load_shuffled(corpus: CorpusConfig) -> Dataset:
+    """Load the corpus of coding problems with solutions, number its rows, and shuffle them by the split seed."""
+    rows = load_dataset(corpus.hf_id, revision=corpus.revision, split="train")
     missing = {"problem", "solution"} - set(rows.column_names)
     if missing:
         raise ValueError(
-            f"{hf_id} has no column {sorted(missing)}, found {rows.column_names}"
+            f"{corpus.hf_id} has no column {sorted(missing)}, found {rows.column_names}"
         )
     rows = rows.add_column("corpus_index", list(range(len(rows))))
-    return rows.select(np.random.default_rng(split_seed).permutation(len(rows)))
+    return rows.select(np.random.default_rng(corpus.split_seed).permutation(len(rows)))
 
 
 def sample_rows(

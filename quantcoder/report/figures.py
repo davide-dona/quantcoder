@@ -21,13 +21,13 @@ def plot_scores_against_memory(results: pd.DataFrame, *, path: Path) -> None:
     line from its fewest bits to its BF16 baseline.
 
     Args:
-        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
+        results: One row per variant, with the columns of `VariantResults`.
         path: The `.pdf` file written.
     """
     # Each panel: the results column, the factor it is displayed in, the y label and the title.
     panels = [
         ("lcb_pass@1", 100, "pass@1 (%)", "LiveCodeBench"),
-        ("swe_resolved", 100, "Resolved (%)", "SWE-bench Verified"),
+        ("swe_resolved_rate", 100, "Resolved (%)", "SWE-bench Verified"),
         ("perplexity", 1, "Perplexity", "Held-out code"),
     ]
     with plt.rc_context(_STYLE):

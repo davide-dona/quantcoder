@@ -1,7 +1,7 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
-from omegaconf import MISSING
+from omegaconf import MISSING, DictConfig, OmegaConf
 
 
 @dataclass
@@ -14,25 +14,22 @@ class ModelConfig:
 @dataclass
 class QuantizationMethodConfig:
     name: str = MISSING
-    recipe: list[Any] = field(default_factory=list)
+    ignore: list[str] = MISSING
+    symmetric: bool | None = MISSING
+    preparation: list[Any] = MISSING
+    modifier: Any = MISSING
 
 
 @dataclass
 class QuantizationPrecisionConfig:
-    bits: int | None = None
-    group_size: int | None = None
-
-
-@dataclass
-class QuantizationLayersConfig:
-    ignore: list[str] = MISSING
+    bits: int | None = MISSING
+    group_size: int | None = MISSING
 
 
 @dataclass
 class QuantizationConfig:
     method: QuantizationMethodConfig = MISSING
     precision: QuantizationPrecisionConfig = MISSING
-    layers: QuantizationLayersConfig = MISSING
 
 
 @dataclass
@@ -50,15 +47,22 @@ class HfRepoConfig:
 
 
 @dataclass
-class VllmConfig:
+class EndpointConfig:
     host: str = MISSING
     port: int = MISSING
+
+
+@dataclass
+class ContextConfig:
     max_model_len: int = MISSING
+
+
+@dataclass
+class VllmConfig:
     gpu_memory_utilization: float = MISSING
     tensor_parallel_size: int = MISSING
     seed: int = MISSING
     tool_call_parser: str = MISSING
-    enable_thinking: bool = MISSING
 
 
 @dataclass
@@ -73,27 +77,48 @@ class DecodingConfig:
 
 
 @dataclass
-class ServingConfig:
-    vllm: VllmConfig = MISSING
-    decoding: DecodingConfig = MISSING
+class ChatTemplateConfig:
+    enable_thinking: bool = MISSING
 
 
 @dataclass
 class LiveCodeBenchProblemsConfig:
     hf_id: str = MISSING
     revision: str = MISSING
-    release_version: str = MISSING
     start_date: str = MISSING
     end_date: str = MISSING
 
 
 @dataclass
+class SweBenchConfig:
+    hf_id: str = MISSING
+    split: str = MISSING
+
+
+@dataclass
 class AgentConfig:
     checkout: str = MISSING
-    base_config: str = "config/default.yaml"
-    subset: str = "verified"
-    split: str = "test"
-    call_limit: int = 100
-    max_input_tokens: int = 57344
-    max_output_tokens: int = 8192
-    num_workers: int = 8
+    base_config: str = MISSING
+    call_limit: int = MISSING
+    max_output_tokens: int = MISSING
+    num_workers: int = MISSING
+
+
+@dataclass
+class BootstrapConfig:
+    num_resamples: int = MISSING
+    confidence: float = MISSING
+    seed: int = MISSING
+
+
+def check_complete(config: DictConfig) -> None:
+    """Raise if any value of a stage's config is still missing, before the stage does any work.
+
+    Hydra raises on a missing value only when it is read, which can be hours into a run.
+
+    Args:
+        config: The composed config of a stage.
+    """
+    missing = sorted(OmegaConf.missing_keys(config))
+    if missing:
+        raise ValueError(f"Missing config values: {', '.join(missing)}")

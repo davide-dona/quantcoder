@@ -1,7 +1,5 @@
 # @package _global_
 defaults:
   - /report_schema
-  - /quiet
+  - /stages/_defaults
   - _self_
-
-report_dir: ${output_root}/report

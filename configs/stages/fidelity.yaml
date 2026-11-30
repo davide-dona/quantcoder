@@ -1,11 +1,18 @@
 # @package _global_
 defaults:
   - /fidelity_schema
-  - /quiet
+  - /stages/_defaults
   - /models: ???
   - /quantization/method: ???
   - /quantization/precision: ???
-  - /quantization/layers
   - /hf_repo: quantcoder
   - /corpus: magicoder_oss_instruct
+  - /chat_template: nonthinking
   - _self_
+
+num_sequences: 256
+max_seq_length: 2048
+# The GPUs of each model. A 27B model in BF16 needs two.
+reference_gpus: [0]
+candidate_gpus: [1]
+memory_per_gpu: 60GiB

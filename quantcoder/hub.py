@@ -17,10 +17,8 @@ def publish_variant(*, checkpoint_dir: Path, repo_id: str, branch: str) -> str:
         str: The commit the upload created on the branch.
     """
     api = HfApi()
-    # Create the repo and branch if they don't exist yet.
     api.create_repo(repo_id=repo_id, private=True, exist_ok=True)
     api.create_branch(repo_id=repo_id, branch=branch, exist_ok=True)
-    # Commit the checkpoint to the branch.
     commit = api.upload_folder(
         folder_path=checkpoint_dir,
         repo_id=repo_id,
@@ -44,5 +42,26 @@ def download_weights(source: WeightSource) -> Path:
             source.repo_id,
             revision=source.revision,
             allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model"],
+        )
+    )
+
+
+def download_dataset(*, hf_id: str, revision: str, allow_patterns: str) -> Path:
+    """Return the local snapshot of a dataset, downloading it if the cache does not hold it.
+
+    Args:
+        hf_id: The dataset's Hub id.
+        revision: The pinned dataset commit.
+        allow_patterns: The glob of the files downloaded.
+
+    Returns:
+        Path: The snapshot directory.
+    """
+    return Path(
+        snapshot_download(
+            hf_id,
+            repo_type="dataset",
+            revision=revision,
+            allow_patterns=allow_patterns,
         )
     )

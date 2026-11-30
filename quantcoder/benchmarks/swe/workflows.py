@@ -1,19 +1,19 @@
-import json
 import re
+from collections.abc import Iterable
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
-
+from quantcoder.json_files import read_json
 from quantcoder.serving.request_log import prompt_key
 from quantcoder.tables import ParquetTable
 
 
-class Trajectories(ParquetTable):
+class Workflows(ParquetTable):
     """One row per SWE-bench task an agent ran, with how its workflow went."""
 
-    FILE_NAME = "trajectories.parquet"
+    FILE_NAME = "workflows.parquet"
     COLUMNS = {
         "instance_id": "string",
         "prompt_key": "string",  # ties the task to its requests in the server's request log
@@ -30,35 +30,39 @@ class Trajectories(ParquetTable):
     }
 
 
-def parse_trajectories(output_dir: Path) -> Trajectories:
-    """Read every finished task of a `sweagent run-batch` output directory.
+def read_workflows(trajectories_dir: Path) -> Workflows:
+    """Read the workflow of every finished task from a `sweagent run-batch` output directory.
 
     Args:
-        output_dir: The batch's output directory, with one subdirectory per task.
+        trajectories_dir: The batch's output directory, with one subdirectory per task.
 
     Returns:
-        Trajectories: One row per task whose trajectory has an exit status.
+        Workflows: One row per task whose trajectory has an exit status.
     """
-    rows = []
-    for trajectory_path in sorted(output_dir.glob("*/*.traj")):
-        trajectory = json.loads(trajectory_path.read_text())
-        if trajectory["info"].get("exit_status") is None:
-            continue
-        log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
-        rows.append(
-            summarize_trajectory(
-                trajectory,
-                instance_id=trajectory_path.stem,
-                info_log=log_path.read_text(),
-            )
+    with ProcessPoolExecutor() as executor:
+        rows = executor.map(
+            _read_task, sorted(trajectories_dir.glob("*/*.traj")), chunksize=8
         )
-    return Trajectories(pd.DataFrame(rows, columns=list(Trajectories.COLUMNS)))
+        return Workflows.from_rows([row for row in rows if row is not None])
 
 
-def summarize_trajectory(
+def _read_task(trajectory_path: Path) -> dict[str, Any] | None:
+    """Read one task's row of `Workflows` from its `.traj` file, or None while the task has not finished."""
+    trajectory = read_json(trajectory_path)
+    if trajectory["info"].get("exit_status") is None:
+        return None
+    log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
+    return _workflow_row(
+        trajectory,
+        instance_id=trajectory_path.stem,
+        info_log=log_path.read_text(),
+    )
+
+
+def _workflow_row(
     trajectory: dict[str, Any], *, instance_id: str, info_log: str
 ) -> dict[str, Any]:
-    """Reduce one task's trajectory to a row of `Trajectories`.
+    """Reduce one task's trajectory to a row of `Workflows`.
 
     SWE-agent appends a step to the trajectory each time a model response cannot be parsed
     into one valid tool call, before asking the model again, and leaves its action empty.
@@ -81,12 +85,7 @@ def summarize_trajectory(
         steps = steps[:-1]
     actions = [step["action"] for step in steps if step["action"].strip()]
     environment_s = sum(step["execution_time"] for step in steps)
-    # SWE-agent's log lines start with Python logging's default `asctime`.
-    times = [
-        datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f")
-        for line in info_log.splitlines()
-        if (match := re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ", line))
-    ]
+    lines = info_log.splitlines()
     return {
         "instance_id": instance_id,
         "prompt_key": prompt_key(trajectory["history"]),
@@ -99,6 +98,16 @@ def summarize_trajectory(
             for previous, current in zip(actions, actions[1:], strict=False)
         ),
         "api_calls": info["model_stats"]["api_calls"],
-        "wall_clock_s": (times[-1] - times[0]).total_seconds(),
+        "wall_clock_s": (
+            _first_time(reversed(lines)) - _first_time(lines)
+        ).total_seconds(),
         "environment_s": environment_s,
     }
+
+
+def _first_time(lines: Iterable[str]) -> datetime:
+    """Return the time on the first line that starts with one, in Python logging's default `asctime` format, which SWE-agent's log uses."""
+    for line in lines:
+        if match := re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ", line):
+            return datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f")
+    raise ValueError("No timestamped line in the log")

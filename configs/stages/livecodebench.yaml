@@ -1,12 +1,18 @@
 # @package _global_
 defaults:
   - /livecodebench_schema
-  - /quiet
+  - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
   - /quantization/precision: none
-  - /quantization/layers
-  - /serving/vllm
-  - /serving/decoding: qwen_nonthinking
+  - /serving/endpoint
+  - /livecodebench_run: sampled
   - /livecodebench_problems@problems: release_v6
   - _self_
+
+max_tokens: 8192
+seed: 0
+num_workers: 64
+num_test_processes: 16
+test_timeout_s: 6
+request_timeout_s: 1800

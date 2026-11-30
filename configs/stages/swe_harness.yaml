@@ -1,9 +1,12 @@
 # @package _global_
 defaults:
   - /swe_harness_schema
-  - /quiet
+  - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
   - /quantization/precision: none
-  - /quantization/layers
+  - /swe_bench: verified
   - _self_
+
+max_workers: 8
+timeout_s: 1800

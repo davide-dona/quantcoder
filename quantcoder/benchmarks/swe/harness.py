@@ -1,58 +1,52 @@
+import subprocess
 import sys
 from pathlib import Path
 
+from quantcoder.benchmarks.swe.outcomes import Outcomes, read_outcomes
+from quantcoder.config import SweBenchConfig
 
-def run_evaluation_command(
+
+def evaluate_patches(
     *,
-    dataset_name: str,
-    split: str,
+    swe_bench: SweBenchConfig,
     predictions_path: Path,
     max_workers: int,
     timeout_s: int,
     run_id: str,
-) -> list[str]:
-    """Build the command that runs the SWE-bench harness on an agent's patches.
-
-    The harness writes its logs and run report under the working directory it runs in.
+    work_dir: Path,
+) -> Outcomes:
+    """Run the SWE-bench harness on an agent's patches and read the outcome of every task.
 
     Args:
-        dataset_name: The Hub id of the SWE-bench dataset.
-        split: The dataset split.
-        predictions_path: The `preds.json` of the agent's batch.
+        swe_bench: The dataset the patches were written for.
+        predictions_path: The `preds.json` of the agent's batch, as an absolute path.
         max_workers: The number of tasks evaluated at once.
         timeout_s: The time limit of each task's tests, in seconds.
         run_id: The name of the evaluation, which names its report.
+        work_dir: The run's directory, under which the harness writes its logs and report.
 
     Returns:
-        list[str]: The arguments, starting with the executable.
+        Outcomes: One row per task of the dataset.
     """
-    return [
-        sys.executable,
-        "-m",
-        "swebench.harness.run_evaluation",
-        "--dataset_name",
-        dataset_name,
-        "--split",
-        split,
-        "--predictions_path",
-        str(predictions_path),
-        "--max_workers",
-        str(max_workers),
-        "--timeout",
-        str(timeout_s),
-        "--run_id",
-        run_id,
-    ]
-
-
-def report_path(*, work_dir: Path, run_id: str) -> Path:
-    """Return where the harness writes the run report of an evaluation.
-
-    Args:
-        work_dir: The directory the harness ran in.
-        run_id: The name of the evaluation.
-
-    Returns:
-        Path: The `results.json` the harness writes.
-    """
-    return work_dir / "logs" / "evaluation" / run_id / "results.json"
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "swebench.harness.run_evaluation",
+            "--dataset_name",
+            swe_bench.hf_id,
+            "--split",
+            swe_bench.split,
+            "--predictions_path",
+            str(predictions_path),
+            "--max_workers",
+            str(max_workers),
+            "--timeout",
+            str(timeout_s),
+            "--run_id",
+            run_id,
+        ],
+        check=True,
+        cwd=work_dir,
+    )
+    return read_outcomes(work_dir / "logs" / "evaluation" / run_id / "results.json")

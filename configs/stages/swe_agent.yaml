@@ -1,10 +1,23 @@
 # @package _global_
 defaults:
   - /swe_agent_schema
-  - /quiet
+  - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
   - /quantization/precision: none
-  - /quantization/layers
   - /serving/decoding: greedy
+  - /serving/endpoint
+  - /serving/context
+  - /swe_bench: verified
   - _self_
+
+# The tasks of the dataset. A batch with fewer finished tasks stays partial, to be resumed.
+num_tasks: 500
+agent:
+  # The SWE-agent checkout at the commit pinned in pyproject.toml.
+  checkout: ???
+  base_config: config/default.yaml
+  call_limit: 100
+  # Each prompt may fill the context but for this many tokens of output.
+  max_output_tokens: 8192
+  num_workers: 8

@@ -1,4 +1,0 @@
-layers:
-  ignore:
-    - lm_head
-    - re:.*visual.*

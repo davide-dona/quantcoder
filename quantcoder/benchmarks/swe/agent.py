@@ -1,44 +1,131 @@
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
-from quantcoder.config import AgentConfig, DecodingConfig
+import yaml
+
+from quantcoder.benchmarks.swe.workflows import Workflows, read_workflows
+from quantcoder.config import (
+    AgentConfig,
+    ContextConfig,
+    DecodingConfig,
+    EndpointConfig,
+    SweBenchConfig,
+)
+from quantcoder.serving.server import base_url
+
+# The batch's output directory inside the run, with one subdirectory per task and the predictions.
+_TRAJECTORIES_DIR = "trajectories"
 
 
-def agent_overrides(
+def run_batch(
     *,
     agent: AgentConfig,
+    swe_bench: SweBenchConfig,
     decoding: DecodingConfig,
+    endpoint: EndpointConfig,
+    context: ContextConfig,
     served_model_name: str,
-    api_base: str,
+    tokenizer_id: str,
+    work_dir: Path,
+) -> Workflows:
+    """Run SWE-agent on every SWE-bench task with one served variant, and read how each task went.
+
+    A batch skips the tasks whose trajectory already has an exit status, so running it again
+    in the same directory resumes an interrupted run.
+
+    Args:
+        agent: The agent settings.
+        swe_bench: The dataset the tasks are loaded from.
+        decoding: The decoding settings, of which the agent sends the temperature and top-p.
+        endpoint: The server as the machine running the agent reaches it.
+        context: The server's context length, which bounds each prompt with the output.
+        served_model_name: The model name the vLLM server serves, which is the variant's name.
+        tokenizer_id: The Hub id of the model's tokenizer.
+        work_dir: The run's directory, which receives the agent's config and trajectories.
+
+    Returns:
+        Workflows: One row per task that finished.
+    """
+    overrides_path = work_dir / "sweagent.yaml"
+    overrides_path.write_text(
+        yaml.safe_dump(
+            _agent_overrides(
+                agent=agent,
+                swe_bench=swe_bench,
+                decoding=decoding,
+                endpoint=endpoint,
+                context=context,
+                served_model_name=served_model_name,
+                tokenizer_id=tokenizer_id,
+            ),
+            sort_keys=False,
+        )
+    )
+    checkout = Path(agent.checkout).resolve()
+    subprocess.run(
+        [
+            "sweagent",
+            "run-batch",
+            "--config",
+            str(checkout / agent.base_config),
+            "--config",
+            str(overrides_path),
+            "--output_dir",
+            str(work_dir / _TRAJECTORIES_DIR),
+        ],
+        check=True,
+        env={
+            **os.environ,
+            "SWE_AGENT_CONFIG_ROOT": str(checkout),
+            "SWE_AGENT_CONFIG_DIR": str(checkout / "config"),
+            "SWE_AGENT_TOOLS_DIR": str(checkout / "tools"),
+            "SWE_AGENT_TRAJECTORY_DIR": str(checkout / "trajectories"),
+        },
+    )
+    return read_workflows(work_dir / _TRAJECTORIES_DIR)
+
+
+def predictions_path(run_dir: Path) -> Path:
+    """Return the patches a SWE-agent run submitted, which the SWE-bench harness evaluates.
+
+    Args:
+        run_dir: The directory of a finished SWE-agent run.
+
+    Returns:
+        Path: The absolute path of the batch's `preds.json`.
+    """
+    return (run_dir / _TRAJECTORIES_DIR / "preds.json").resolve()
+
+
+def _agent_overrides(
+    *,
+    agent: AgentConfig,
+    swe_bench: SweBenchConfig,
+    decoding: DecodingConfig,
+    endpoint: EndpointConfig,
+    context: ContextConfig,
+    served_model_name: str,
     tokenizer_id: str,
 ) -> dict[str, Any]:
     """Build the SWE-agent configuration that is merged over the base config to run one variant.
 
     The model is called through LiteLLM's `hosted_vllm` provider. LiteLLM cannot price a
     local model, so both cost limits are disabled and the call limit bounds each task.
-
-    Args:
-        agent: The agent settings.
-        decoding: The decoding settings, of which the agent sends the temperature and top-p.
-        served_model_name: The model name the vLLM server serves, which is the variant's name.
-        api_base: The server's OpenAI-compatible endpoint, as seen from the machine running the agent.
-        tokenizer_id: The Hub id of the model's tokenizer.
-
-    Returns:
-        dict[str, Any]: The nested configuration, ready to be written as YAML.
     """
     return {
         "agent": {
             "model": {
                 "name": f"hosted_vllm/{served_model_name}",
-                "api_base": api_base,
+                "api_base": base_url(endpoint),
                 "api_key": "EMPTY",
                 "temperature": decoding.temperature,
                 "top_p": decoding.top_p,
                 "per_instance_call_limit": agent.call_limit,
                 "per_instance_cost_limit": 0,
                 "total_cost_limit": 0,
-                "max_input_tokens": agent.max_input_tokens,
+                "max_input_tokens": context.max_model_len - agent.max_output_tokens,
                 "max_output_tokens": agent.max_output_tokens,
                 # SWE-agent counts the prompt's tokens to stop before the context overflows.
                 "custom_tokenizer": {"identifier": tokenizer_id},
@@ -46,54 +133,9 @@ def agent_overrides(
         },
         "instances": {
             "type": "swe_bench",
-            "subset": agent.subset,
-            "split": agent.split,
+            # The dataset is named by its Hub id, the same one the harness evaluates against.
+            "path_override": swe_bench.hf_id,
+            "split": swe_bench.split,
         },
         "num_workers": agent.num_workers,
-    }
-
-
-def run_batch_command(
-    *, agent: AgentConfig, overrides_path: Path, output_dir: Path
-) -> list[str]:
-    """Build the `sweagent run-batch` command line.
-
-    A batch skips the tasks whose trajectory already has an exit status, so running the
-    same command again resumes an interrupted run.
-
-    Args:
-        agent: The agent settings.
-        overrides_path: The YAML file of `agent_overrides`.
-        output_dir: The directory the trajectories and predictions are written to.
-
-    Returns:
-        list[str]: The arguments, starting with the executable.
-    """
-    return [
-        "sweagent",
-        "run-batch",
-        "--config",
-        str(Path(agent.checkout).resolve() / agent.base_config),
-        "--config",
-        str(overrides_path),
-        "--output_dir",
-        str(output_dir),
-    ]
-
-
-def checkout_environment(checkout: str) -> dict[str, str]:
-    """Return the environment variables that point an installed SWE-agent to its checkout.
-
-    Args:
-        checkout: The SWE-agent checkout.
-
-    Returns:
-        dict[str, str]: The variables to add to the environment of `sweagent`.
-    """
-    root = Path(checkout).resolve()
-    return {
-        "SWE_AGENT_CONFIG_ROOT": str(root),
-        "SWE_AGENT_CONFIG_DIR": str(root / "config"),
-        "SWE_AGENT_TOOLS_DIR": str(root / "tools"),
-        "SWE_AGENT_TRAJECTORY_DIR": str(root / "trajectories"),
     }

@@ -1,12 +1,14 @@
 import numpy as np
 import pandas as pd
 
+from quantcoder.benchmarks.livecodebench.answers import FAILURE_TYPES
 from quantcoder.model_variants import ModelVariant
 
-_IDENTITY_COLUMNS = list(ModelVariant.IDENTITY_COLUMNS)
+# The k of each pass@k reported.
+PASS_AT_KS = (1, 5)
 
 
-def pass_at_k(
+def _pass_at_k(
     *, num_samples: np.ndarray, num_correct: np.ndarray, k: int
 ) -> np.ndarray:
     """Return the unbiased pass@k estimate of each problem.
@@ -29,24 +31,23 @@ def pass_at_k(
     return estimates
 
 
-def problem_scores(generations: pd.DataFrame, *, ks: list[int]) -> pd.DataFrame:
+def problem_scores(answers: pd.DataFrame) -> pd.DataFrame:
     """Return the pass@k of every variant on every problem.
 
     Args:
-        generations: The sampled answers of every variant, with the variant's identity columns.
-        ks: The k of each pass@k.
+        answers: The sampled answers of every variant, with the variant's identity columns.
 
     Returns:
         pd.DataFrame: One row per variant and problem, with the identity columns, `question_id`,
-            `num_samples`, `num_correct` and one `pass@k` column per k.
+            `num_samples`, `num_correct` and one `pass@k` column per k of `PASS_AT_KS`.
     """
     per_problem = (
-        generations.groupby([*_IDENTITY_COLUMNS, "question_id"], dropna=False)
+        answers.groupby([*ModelVariant.IDENTITY_COLUMNS, "question_id"], dropna=False)
         .agg(num_samples=("passed", "size"), num_correct=("passed", "sum"))
         .reset_index()
     )
-    for k in ks:
-        per_problem[f"pass@{k}"] = pass_at_k(
+    for k in PASS_AT_KS:
+        per_problem[f"pass@{k}"] = _pass_at_k(
             num_samples=per_problem["num_samples"].to_numpy(),
             num_correct=per_problem["num_correct"].to_numpy(),
             k=k,
@@ -54,41 +55,43 @@ def problem_scores(generations: pd.DataFrame, *, ks: list[int]) -> pd.DataFrame:
     return per_problem
 
 
-def summarize(generations: pd.DataFrame, *, ks: list[int]) -> pd.DataFrame:
+def summarize(answers: pd.DataFrame) -> pd.DataFrame:
     """Summarize the sampled LiveCodeBench runs, one row per variant.
 
     Args:
-        generations: The sampled answers of every variant, with the variant's identity columns.
-        ks: The k of each pass@k.
+        answers: The sampled answers of every variant, with the variant's identity columns.
 
     Returns:
-        pd.DataFrame: For each variant, the mean pass@k over problems, the mean output tokens and
-            characters, and the share of each failure type.
+        pd.DataFrame: For each variant, its identity, the mean pass@k over problems, the mean
+            output tokens and characters per answer, and the share of answers of each failure type.
     """
+    identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
     scores = (
-        problem_scores(generations, ks=ks)
-        .groupby(_IDENTITY_COLUMNS, dropna=False)[[f"pass@{k}" for k in ks]]
+        problem_scores(answers)
+        .groupby(identity_columns, dropna=False)[[f"pass@{k}" for k in PASS_AT_KS]]
+        .mean()
+        .add_prefix("lcb_")
+        .reset_index()
+    )
+    per_answer = (
+        answers.assign(
+            lcb_output_tokens=answers["completion_tokens"].astype(float),
+            lcb_output_chars=answers["output"].str.len().astype(float),
+            **{
+                f"lcb_share_{failure_type}": (
+                    answers["failure_type"] == failure_type
+                ).astype(float)
+                for failure_type in FAILURE_TYPES
+            },
+        )
+        .groupby(identity_columns, dropna=False)[
+            [
+                "lcb_output_tokens",
+                "lcb_output_chars",
+                *(f"lcb_share_{failure_type}" for failure_type in FAILURE_TYPES),
+            ]
+        ]
         .mean()
         .reset_index()
     )
-    answers = (
-        generations.groupby(_IDENTITY_COLUMNS, dropna=False)
-        .agg(
-            mean_output_tokens=("completion_tokens", "mean"),
-            mean_output_chars=("output", lambda s: s.str.len().mean()),
-        )
-        .reset_index()
-    )
-    failures = (
-        pd.crosstab(
-            [generations[column] for column in _IDENTITY_COLUMNS],
-            generations["failure_type"],
-            normalize="index",
-            dropna=False,
-        )
-        .add_prefix("share_")
-        .reset_index()
-    )
-    return scores.merge(answers, on=_IDENTITY_COLUMNS).merge(
-        failures, on=_IDENTITY_COLUMNS
-    )
+    return scores.merge(per_answer, on=identity_columns)

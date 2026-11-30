@@ -1,75 +1,56 @@
-import json
-from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import Any, Self
 
-# Each GiB is 1024^3 bytes = 2^30 bytes
+from quantcoder.json_files import read_json
+from quantcoder.tables import JsonRowTable
+
 _BYTES_PER_GIB = 1024**3
 # Number of bytes each dtype takes in memory. The cache is always bfloat16
 _DTYPE_BYTES = {"float32": 4, "bfloat16": 2, "float16": 2}
 _CACHE_DTYPE_BYTES = _DTYPE_BYTES["bfloat16"]
 
 
-@dataclass(frozen=True, slots=True)
-class MemoryFootprint:
+class MemoryFootprint(JsonRowTable):
     """The GPU memory a variant needs to serve one request at its full context."""
 
-    FILE_NAME: ClassVar[str] = "memory.json"
-    COLUMNS: ClassVar[dict[str, str]] = {
+    FILE_NAME = "memory.json"
+    COLUMNS = {
         "loaded_weights_gib": "float64",
         "full_context_cache_gib": "float64",
+        "full_context_request_gib": "float64",  # the weights plus the cache
         "max_model_len": "int64",
     }
 
-    loaded_weights_gib: float
-    full_context_cache_gib: float
-    max_model_len: int
-
-    def save(self, path: Path) -> None:
-        """Write the footprint as JSON.
-
-        Args:
-            path: The file to write.
-        """
-        path.write_text(json.dumps(asdict(self), indent=2) + "\n")
-
-    @classmethod
-    def load(cls, path: Path) -> Self:
-        """Read a footprint written by `save`.
-
-        Args:
-            path: The file to read.
-
-        Returns:
-            Self: The footprint.
-        """
-        return cls(**json.loads(path.read_text()))
-
     @classmethod
     def of(
-        cls,
-        *,
-        loaded_weights_gib: float,
-        architecture: dict[str, Any],
-        max_model_len: int,
+        cls, *, weights_dir: Path, loaded_weights_gib: float, max_model_len: int
     ) -> Self:
         """Build the footprint of a served Qwen3.5 model at `max_model_len` tokens.
 
         Args:
+            weights_dir: The checkpoint the server loaded, whose `config.json` gives the model's shape.
             loaded_weights_gib: The weight memory the server allocated, in GiB.
-            architecture: The `text_config` section of the model's `config.json`.
             max_model_len: The most tokens one request holds, prompt and output together.
 
         Returns:
             Self: The footprint.
         """
-        cache_bytes = _full_context_cache_bytes(
-            architecture=architecture, max_model_len=max_model_len
+        cache_gib = (
+            _full_context_cache_bytes(
+                architecture=read_json(weights_dir / "config.json")["text_config"],
+                max_model_len=max_model_len,
+            )
+            / _BYTES_PER_GIB
         )
-        return cls(
-            loaded_weights_gib=loaded_weights_gib,
-            full_context_cache_gib=cache_bytes / _BYTES_PER_GIB,
-            max_model_len=max_model_len,
+        return cls.from_rows(
+            [
+                {
+                    "loaded_weights_gib": loaded_weights_gib,
+                    "full_context_cache_gib": cache_gib,
+                    "full_context_request_gib": loaded_weights_gib + cache_gib,
+                    "max_model_len": max_model_len,
+                }
+            ]
         )
 
 
@@ -85,7 +66,6 @@ def _full_context_cache_bytes(
     Returns:
         int: The cache size in bytes.
     """
-    # Retrieve the number of full and linear attention layers
     layer_types = architecture["layer_types"]
     num_full_attention_layers = layer_types.count("full_attention")
     num_linear_attention_layers = layer_types.count("linear_attention")

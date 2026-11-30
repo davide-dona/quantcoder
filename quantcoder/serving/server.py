@@ -10,20 +10,30 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from quantcoder.config import VllmConfig
+from quantcoder.config import (
+    ChatTemplateConfig,
+    ContextConfig,
+    EndpointConfig,
+    VllmConfig,
+)
 from quantcoder.serving.request_log import RequestLogMiddleware
 
 
-def base_url(vllm: VllmConfig) -> str:
+def base_url(endpoint: EndpointConfig) -> str:
     """Return the OpenAI-compatible endpoint of the server.
 
     Args:
-        vllm: The server settings.
+        endpoint: Where the server listens.
 
     Returns:
         str: The endpoint, such as `http://127.0.0.1:8000/v1`.
     """
-    return f"http://{vllm.host}:{vllm.port}/v1"
+    return f"{_root_url(endpoint)}/v1"
+
+
+def _root_url(endpoint: EndpointConfig) -> str:
+    """Return the server's address, such as `http://127.0.0.1:8000`."""
+    return f"http://{endpoint.host}:{endpoint.port}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +41,7 @@ class VllmServer:
     """A running vLLM server for one variant."""
 
     process: subprocess.Popen
-    vllm: VllmConfig
+    endpoint: EndpointConfig
     log_path: Path
 
     @classmethod
@@ -41,6 +51,9 @@ class VllmServer:
         weights_dir: Path,
         served_model_name: str,
         vllm: VllmConfig,
+        endpoint: EndpointConfig,
+        context: ContextConfig,
+        chat_template: ChatTemplateConfig,
         log_path: Path,
         request_log_path: Path,
     ) -> Self:
@@ -50,6 +63,9 @@ class VllmServer:
             weights_dir: The directory the model weights are in.
             served_model_name: The model name clients send.
             vllm: The server settings.
+            endpoint: Where the server listens.
+            context: The context length of every request.
+            chat_template: The chat template settings every request is rendered with by default.
             log_path: The directory the server writes its stdout and stderr to.
             request_log_path: The JSONL file the server appends a row to for each request.
 
@@ -63,11 +79,11 @@ class VllmServer:
             "--served-model-name",
             served_model_name,
             "--host",
-            vllm.host,
+            endpoint.host,
             "--port",
-            str(vllm.port),
+            str(endpoint.port),
             "--max-model-len",
-            str(vllm.max_model_len),
+            str(context.max_model_len),
             "--gpu-memory-utilization",
             str(vllm.gpu_memory_utilization),
             "--tensor-parallel-size",
@@ -81,29 +97,26 @@ class VllmServer:
             "--tool-call-parser",
             vllm.tool_call_parser,
             "--default-chat-template-kwargs",
-            json.dumps({"enable_thinking": vllm.enable_thinking}),
+            json.dumps({"enable_thinking": chat_template.enable_thinking}),
             "--middleware",
             f"{RequestLogMiddleware.__module__}.{RequestLogMiddleware.__qualname__}",
         ]
-        # Start the server in a subprocess
         with log_path.open("w") as log:
             process = subprocess.Popen(
                 command,
-                # stdout and stderr are redirected to the log file
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                # Set the request log path in the environment so the middleware can find it
                 env={
                     **os.environ,
                     **RequestLogMiddleware.environment(request_log_path),
                 },
             )
-        return cls(process=process, vllm=vllm, log_path=log_path)
+        return cls(process=process, endpoint=endpoint, log_path=log_path)
 
     @property
     def base_url(self) -> str:
         """The OpenAI-compatible endpoint clients call."""
-        return base_url(self.vllm)
+        return base_url(self.endpoint)
 
     def wait_until_ready(self, timeout_s: float) -> None:
         """Block until the server answers its health check.
@@ -111,18 +124,14 @@ class VllmServer:
         Args:
             timeout_s: How long to wait before giving up.
         """
-        health_url = f"http://{self.vllm.host}:{self.vllm.port}/health"
+        health_url = f"{_root_url(self.endpoint)}/health"
         deadline = time.monotonic() + timeout_s
-
-        # Wait until the server answers its health check, or until the timeout expires
         while time.monotonic() < deadline:
-            # Check if the process has exited before the server is ready
             if self.process.poll() is not None:
                 raise RuntimeError(
                     f"vLLM exited with code {self.process.returncode} before it was ready"
                 )
             try:
-                # Check the health endpoint
                 with urllib.request.urlopen(health_url, timeout=5) as response:
                     if response.status == 200:
                         return
@@ -137,7 +146,7 @@ class VllmServer:
         Returns:
             float: The weight memory in GiB.
         """
-        # Look for lines like `Model loading took 1.23 GiB memory` in the log file and sum them up
+        # Each GPU logs `Model loading took 1.23 GiB memory` for its shard.
         shards = re.findall(
             r"Model loading took ([0-9.]+) GiB memory", self.log_path.read_text()
         )

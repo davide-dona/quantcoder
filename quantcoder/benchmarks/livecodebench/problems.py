@@ -1,42 +1,41 @@
 import json
-from datetime import date
-from pathlib import Path
+from datetime import date, datetime
 
 from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
 
+from quantcoder.config import LiveCodeBenchProblemsConfig
+from quantcoder.hub import download_dataset
 
-def load_problems(
-    *, dataset_dir: Path, release_version: str, start_date: date, end_date: date
-) -> list[CodeGenerationProblem]:
-    """Load the code generation problems of one LiveCodeBench release from a local dataset snapshot.
+
+def load_problems(problems: LiveCodeBenchProblemsConfig) -> list[CodeGenerationProblem]:
+    """Load the LiveCodeBench code generation problems whose contest date falls in a window.
+
+    Every problem file of the dataset's revision is read, so the revision decides which
+    releases the problems can come from. A problem is built, which decodes its private
+    tests, only once its date is known to fall in the window.
 
     Args:
-        dataset_dir: The snapshot of `livecodebench/code_generation_lite`.
-        release_version: The release, such as `release_v6`.
-        start_date: The first contest date kept, inclusive.
-        end_date: The last contest date kept, inclusive.
+        problems: The dataset revision and the window's first and last contest dates, both kept.
 
     Returns:
-        list[CodeGenerationProblem]: The problems whose contest date falls in the window, ordered by id.
+        list[CodeGenerationProblem]: The problems in the window, ordered by id.
     """
-    # The files each release is made of, as in the dataset's loading script. Releases are cumulative.
-    release_files = {
-        f"release_v{version}": [
-            f"test{index if index > 1 else ''}.jsonl" for index in range(1, version + 1)
-        ]
-        for version in range(1, 7)
-    }
-    problems = []
-    for file_name in release_files[release_version]:
-        with (dataset_dir / file_name).open() as file:
-            problems.extend(
-                CodeGenerationProblem(**json.loads(line))
-                for line in file
-                if line.strip()
-            )
-    in_window = [
-        problem
-        for problem in problems
-        if start_date <= problem.contest_date.date() <= end_date
-    ]
+    dataset_dir = download_dataset(
+        hf_id=problems.hf_id, revision=problems.revision, allow_patterns="*.jsonl"
+    )
+    problem_files = sorted(dataset_dir.glob("test*.jsonl"))
+    if not problem_files:
+        raise FileNotFoundError(f"No LiveCodeBench problem files in {dataset_dir}")
+    start_date = date.fromisoformat(problems.start_date)
+    end_date = date.fromisoformat(problems.end_date)
+    in_window = []
+    for path in problem_files:
+        with path.open() as file:
+            for line in file:
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                contest_date = datetime.fromisoformat(row["contest_date"]).date()
+                if start_date <= contest_date <= end_date:
+                    in_window.append(CodeGenerationProblem(**row))
     return sorted(in_window, key=lambda problem: problem.question_id)

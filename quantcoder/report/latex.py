@@ -22,7 +22,7 @@ def fidelity_table(results: pd.DataFrame) -> str:
     """Write the table of memory and fidelity to the held-out code text.
 
     Args:
-        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
+        results: One row per variant, with the columns of `VariantResults`.
 
     Returns:
         str: The LaTeX `tabular`, one row per quantization and one column group per base model.
@@ -43,69 +43,69 @@ def fidelity_table(results: pd.DataFrame) -> str:
     return _tabular(results, columns=columns)
 
 
-def livecodebench_table(results: pd.DataFrame, *, significance_level: float) -> str:
+def livecodebench_table(results: pd.DataFrame) -> str:
     """Write the table of LiveCodeBench pass@1 and its change against BF16.
 
     Args:
-        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
-        significance_level: The McNemar p-value under which flips are marked significant.
+        results: One row per variant, with the columns of `VariantResults`.
 
     Returns:
         str: The LaTeX `tabular`, one row per quantization and one column group per base model.
     """
-    columns = [
-        _Column("pass@1", r"\%", lambda row: _fixed(row["lcb_pass@1"] * 100, digits=1)),
-        *_change_columns(prefix="lcb", level=significance_level),
-    ]
-    return _tabular(results, columns=columns)
+    return _score_table(
+        results, header="pass@1", score_column="lcb_pass@1", prefix="lcb"
+    )
 
 
-def swe_bench_table(results: pd.DataFrame, *, significance_level: float) -> str:
+def swe_bench_table(results: pd.DataFrame) -> str:
     """Write the table of SWE-bench Verified resolved rate and its change against BF16.
 
     Args:
-        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
-        significance_level: The McNemar p-value under which flips are marked significant.
+        results: One row per variant, with the columns of `VariantResults`.
 
     Returns:
         str: The LaTeX `tabular`, one row per quantization and one column group per base model.
     """
-    columns = [
-        _Column(
-            "Resolved", r"\%", lambda row: _fixed(row["swe_resolved"] * 100, digits=1)
-        ),
-        *_change_columns(prefix="swe", level=significance_level),
-    ]
-    return _tabular(results, columns=columns)
+    return _score_table(
+        results, header="Resolved", score_column="swe_resolved_rate", prefix="swe"
+    )
 
 
 def workflow_table(results: pd.DataFrame) -> str:
     """Write the table of how the agent works on SWE-bench Verified, as means per task.
 
     Args:
-        results: One row per variant, with the columns of `VARIANT_RESULTS_COLUMNS`.
+        results: One row per variant, with the columns of `VariantResults`.
 
     Returns:
         str: The LaTeX `tabular`, one row per quantization and one column group per base model.
     """
     columns = [
         _Column("Steps", "", lambda row: _fixed(row["swe_steps"], digits=1)),
-        _Column("Malformed", "", lambda row: _fixed(row["swe_malformed"], digits=2)),
-        _Column("Repeated", "", lambda row: _fixed(row["swe_repeated"], digits=2)),
+        _Column(
+            "Malformed",
+            "",
+            lambda row: _fixed(row["swe_malformed_tool_calls"], digits=2),
+        ),
+        _Column(
+            "Repeated", "", lambda row: _fixed(row["swe_repeated_actions"], digits=2)
+        ),
     ]
     return _tabular(results, columns=columns)
 
 
-def _change_columns(*, prefix: str, level: float) -> list[_Column]:
-    """Return a benchmark's difference to BF16 and its flips, for the columns named under `prefix`."""
-    return [
+def _score_table(
+    results: pd.DataFrame, *, header: str, score_column: str, prefix: str
+) -> str:
+    """Write a benchmark's score in percent, its difference to BF16 and its flips, from the columns named under `prefix`."""
+    columns = [
+        _Column(header, r"\%", lambda row: _fixed(row[score_column] * 100, digits=1)),
         _Column(r"$\Delta$", "pp", lambda row: _difference(row, prefix=prefix)),
         _Column(
-            "Flips",
-            r"$\downarrow$/$\uparrow$",
-            lambda row: _flips(row, prefix=prefix, level=level),
+            "Flips", r"$\downarrow$/$\uparrow$", lambda row: _flips(row, prefix=prefix)
         ),
     ]
+    return _tabular(results, columns=columns)
 
 
 def _tabular(results: pd.DataFrame, *, columns: list[_Column]) -> str:
@@ -189,10 +189,10 @@ def _difference(row: pd.Series, *, prefix: str) -> str:
     return rf"\textbf{{{points}}}" if excludes_zero else points
 
 
-def _flips(row: pd.Series, *, prefix: str, level: float) -> str:
+def _flips(row: pd.Series, *, prefix: str) -> str:
     """Write a variant's flips against BF16 as correct-to-incorrect/incorrect-to-correct, starred when significant."""
     down = row[f"{prefix}_flips_down"]
     if pd.isna(down):
         return _EMPTY
     flips = f"{down}/{row[f'{prefix}_flips_up']}"
-    return flips + "$^*$" if row[f"{prefix}_mcnemar_p"] < level else flips
+    return flips + "$^*$" if row[f"{prefix}_flips_significant"] else flips
