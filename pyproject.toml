@@ -51,6 +51,9 @@ sweagent = { git = "https://github.com/SWE-agent/SWE-agent", rev = "3ea751c087f3
 requires = ["uv_build>=0.11.14,<0.12.0"]
 build-backend = "uv_build"
 
+[tool.uv.build-backend]
+module-root = ""
+
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "D"]
 # Line length is left to the formatter. F722 misreads jaxtyping shape strings as forward references.
@@ -60,7 +63,7 @@ ignore = ["E501", "F722", "D100", "D104", "D105"]
 # Hydra config schemas and script entry points are documented by their config files.
 [tool.ruff.lint.per-file-ignores]
 "scripts/*" = ["D101", "D103"]
-"src/quantcoder/config.py" = ["D101"]
+"quantcoder/config.py" = ["D101"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
