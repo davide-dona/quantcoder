@@ -10,10 +10,6 @@ from quantcoder.hub import download_dataset
 def load_problems(problems: LiveCodeBenchProblemsConfig) -> list[CodeGenerationProblem]:
     """Load the LiveCodeBench code generation problems whose contest date falls in a window.
 
-    Every problem file of the dataset's revision is read, so the revision decides which
-    releases the problems can come from. A problem is built, which decodes its private
-    tests, only once its date is known to fall in the window.
-
     Args:
         problems: The dataset revision and the window's first and last contest dates, both kept.
 
@@ -34,8 +30,10 @@ def load_problems(problems: LiveCodeBenchProblemsConfig) -> list[CodeGenerationP
             for line in file:
                 if not line.strip():
                     continue
+                # Parse the problem and check if its contest date is in the window
                 row = json.loads(line)
                 contest_date = datetime.fromisoformat(row["contest_date"]).date()
+                # If the contest date is in the window, add it to the list
                 if start_date <= contest_date <= end_date:
                     in_window.append(CodeGenerationProblem(**row))
     return sorted(in_window, key=lambda problem: problem.question_id)

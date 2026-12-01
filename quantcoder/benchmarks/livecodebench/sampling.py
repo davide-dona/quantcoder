@@ -28,9 +28,6 @@ def sample_answers(
 ) -> GeneratedAnswers:
     """Ask the server for `num_samples` answers to each problem, one request per answer.
 
-    One request per answer gives the token count of each answer. Each request carries its
-    own seed, derived from the problem and sample index, so a run can be repeated.
-
     Args:
         problems: The problems.
         client: The client of the server.
@@ -47,7 +44,10 @@ def sample_answers(
     """
 
     def answer(problem_index: int, sample_index: int) -> dict:
+        """Ask the server for one answer to one problem."""
+        # Retrieve the problem
         problem = problems[problem_index]
+        # Request the answer from the server
         response = client.chat.completions.create(
             model=model,
             messages=format_prompt_generation(problem, _STYLE),
@@ -63,6 +63,7 @@ def sample_answers(
             },
         )
         on_answer()
+        # Extract the answer from the response
         output = response.choices[0].message.content or ""
         return {
             "question_id": problem.question_id,
@@ -77,11 +78,13 @@ def sample_answers(
             "finish_reason": response.choices[0].finish_reason,
         }
 
+    # Build the list of jobs, one for each sample of each problem.
     jobs = [
         (problem_index, sample_index)
         for problem_index in range(len(problems))
         for sample_index in range(num_samples)
     ]
+    # Run the jobs in parallel, and collect the results.
     with ThreadPoolExecutor(max_workers=num_workers) as executor:
         rows = list(executor.map(lambda job: answer(*job), jobs))
     return GeneratedAnswers.from_rows(rows)
