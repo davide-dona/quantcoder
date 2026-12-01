@@ -1,16 +1,16 @@
+import datetime
 import json
+import pathlib
 import re
 from collections.abc import Iterable
-from concurrent.futures import ProcessPoolExecutor
-from datetime import datetime
-from pathlib import Path
+from concurrent import futures
 from typing import Any
 
-from quantcoder.serving.request_log import prompt_key
-from quantcoder.tables import ParquetTable
+from quantcoder import tables
+from quantcoder.serving import request_log
 
 
-class TrajectoryStats(ParquetTable):
+class TrajectoryStats(tables.ParquetTable):
     """One row per SWE-bench task an agent ran, with counts and times taken from its trajectory."""
 
     FILE_NAME = "trajectory_stats.parquet"
@@ -30,7 +30,7 @@ class TrajectoryStats(ParquetTable):
     }
 
 
-def finished_trajectories(batch_dir: Path) -> list[Path]:
+def finished_trajectories(batch_dir: pathlib.Path) -> list[pathlib.Path]:
     """Return the trajectory files of the tasks that finished in a `sweagent run-batch` output directory.
 
     Args:
@@ -46,7 +46,7 @@ def finished_trajectories(batch_dir: Path) -> list[Path]:
     ]
 
 
-def read_trajectory_stats(batch_dir: Path) -> TrajectoryStats:
+def read_trajectory_stats(batch_dir: pathlib.Path) -> TrajectoryStats:
     """Read the trajectory stats of every finished task from a `sweagent run-batch` output directory.
 
     Args:
@@ -55,14 +55,14 @@ def read_trajectory_stats(batch_dir: Path) -> TrajectoryStats:
     Returns:
         TrajectoryStats: One row per task whose trajectory has an exit status.
     """
-    with ProcessPoolExecutor() as executor:
+    with futures.ProcessPoolExecutor() as executor:
         rows = executor.map(
             _read_trajectory, finished_trajectories(batch_dir), chunksize=8
         )
         return TrajectoryStats.from_rows(list(rows))
 
 
-def _read_trajectory(trajectory_path: Path) -> dict[str, Any]:
+def _read_trajectory(trajectory_path: pathlib.Path) -> dict[str, Any]:
     """Read one finished task's row of `TrajectoryStats` from its `.traj` file."""
     trajectory = json.loads(trajectory_path.read_text())
     log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
@@ -102,7 +102,7 @@ def _trajectory_stats(
     lines = info_log.splitlines()
     return {
         "instance_id": instance_id,
-        "prompt_key": prompt_key(trajectory["history"]),
+        "prompt_key": request_log.prompt_key(trajectory["history"]),
         "exit_status": exit_status,
         "submitted": bool(info.get("submission")),
         "steps": len(actions),
@@ -119,9 +119,9 @@ def _trajectory_stats(
     }
 
 
-def _first_log_time(lines: Iterable[str]) -> datetime:
+def _first_log_time(lines: Iterable[str]) -> datetime.datetime:
     """Return the time on the first line that starts with one, in Python logging's default `asctime` format, which SWE-agent's log uses."""
     for line in lines:
         if match := re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ", line):
-            return datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f")
+            return datetime.datetime.strptime(match.group(1), "%Y-%m-%d %H:%M:%S,%f")
     raise ValueError("No timestamped line in the log")

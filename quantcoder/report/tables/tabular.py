@@ -1,11 +1,11 @@
-from dataclasses import dataclass
-from pathlib import Path
+import dataclasses
+import pathlib
 from typing import Self
 
 import pandas as pd
 
-from quantcoder.report.names import METHOD_NAMES, MODEL_NAMES, precision_name
-from quantcoder.report.results.variant_results import VariantResults
+from quantcoder.report import names
+from quantcoder.report.results import variant_results
 
 # The headers of the columns on the left of every table, which say which variant a row is.
 _IDENTITY = ["Model", "Precision", "Method"]
@@ -13,7 +13,7 @@ _IDENTITY = ["Model", "Precision", "Method"]
 _EMPTY = "-"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Column:
     """One numeric column of a table and how it writes a variant's value."""
 
@@ -64,7 +64,7 @@ class Column:
         return cell
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class ColumnGroup:
     """Neighboring columns that sit under one shared header."""
 
@@ -72,14 +72,16 @@ class ColumnGroup:
     columns: list[Column]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Table:
     """A LaTeX `tabular` of every variant, one block of rows per base model, with the model, precision and method on the left."""
 
     # The numeric columns, right of the variant's identity, from left to right.
     columns: list[Column | ColumnGroup]
 
-    def write(self, results: VariantResults, *, path: Path) -> None:
+    def write(
+        self, results: variant_results.VariantResults, *, path: pathlib.Path
+    ) -> None:
         """Write the table of `results`.
 
         Args:
@@ -101,17 +103,17 @@ class Table:
             lines += _group_header(groups)
         lines.append(_row([*_IDENTITY, *(column.header for column in columns)]))
         variants = _sorted_variants(results.frame)
-        for base_model, model_name in MODEL_NAMES.items():
+        for base_model, model_name in names.MODEL_NAMES.items():
             rows = variants[variants["base_model"] == base_model]
             if len(rows) == 0:
                 continue
             lines.append(r"\midrule")
             for index, (_, row) in enumerate(rows.iterrows()):
-                method = METHOD_NAMES[row["quantization_method"]]
+                method = names.METHOD_NAMES[row["quantization_method"]]
                 precision_and_method = (
                     [method, _EMPTY]
                     if row["is_baseline"]
-                    else [precision_name(int(row["bits"])), method]
+                    else [names.precision_name(int(row["bits"])), method]
                 )
                 # `\multirow` needs the `multirow` package, and centers the name on its block.
                 model_cell = (
@@ -174,7 +176,7 @@ def _sorted_variants(frame: pd.DataFrame) -> pd.DataFrame:
     Returns:
         pd.DataFrame: The same rows, sorted.
     """
-    method_rank = {method: rank for rank, method in enumerate(METHOD_NAMES)}
+    method_rank = {method: rank for rank, method in enumerate(names.METHOD_NAMES)}
     return (
         frame.assign(
             _bits=frame["bits"].fillna(0).astype(int),

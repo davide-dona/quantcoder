@@ -1,30 +1,16 @@
-from dataclasses import dataclass
-from pathlib import Path
+import dataclasses
+import pathlib
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from quantcoder.model_variants import BASELINE_METHOD
-from quantcoder.report.figures.style import (
-    METHOD_STYLES,
-    MODEL_COLORS,
-    SECONDARY_COLOR,
-    MethodStyle,
-    draw_interval,
-    method_handles,
-    paper_figure,
-    style_axis,
-)
-from quantcoder.report.names import (
-    METHOD_NAMES,
-    MODEL_NAMES,
-    QUANTIZED_METHODS,
-    precision_name,
-)
-from quantcoder.report.results.variant_results import VariantResults
+from quantcoder import model_variants
+from quantcoder.report import names
+from quantcoder.report.figures import style
+from quantcoder.report.results import variant_results
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class _Measure:
     """One row of panels of a figure against precision."""
 
@@ -40,7 +26,9 @@ class _Measure:
     baseline_value: float | None = None
 
 
-def plot_accuracy(results: VariantResults, *, path: Path) -> None:
+def plot_accuracy(
+    results: variant_results.VariantResults, *, path: pathlib.Path
+) -> None:
     """Draw each benchmark score's difference to BF16 against precision, one panel per base model and benchmark.
 
     A difference is the mean per-task difference to the base model's BF16, with its paired
@@ -53,9 +41,9 @@ def plot_accuracy(results: VariantResults, *, path: Path) -> None:
     baseline_handle = plt.Line2D(
         [],
         [],
-        color=SECONDARY_COLOR,
+        color=style.SECONDARY_COLOR,
         linewidth=0.8,
-        label=METHOD_NAMES[BASELINE_METHOD],
+        label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
     )
     _plot_against_precision(
         results,
@@ -75,12 +63,14 @@ def plot_accuracy(results: VariantResults, *, path: Path) -> None:
                 baseline_value=0,
             ),
         ],
-        legend_handles=[*method_handles(with_lines=False), baseline_handle],
+        legend_handles=[*style.method_handles(with_lines=False), baseline_handle],
         path=path,
     )
 
 
-def plot_fidelity(results: VariantResults, *, path: Path) -> None:
+def plot_fidelity(
+    results: variant_results.VariantResults, *, path: pathlib.Path
+) -> None:
     """Draw the KL divergence and top-1 agreement to BF16 on the held-out text against precision, one panel per base model and measure.
 
     Args:
@@ -95,17 +85,17 @@ def plot_fidelity(results: VariantResults, *, path: Path) -> None:
             ),
             _Measure(column="top1_agreement", label="Top-1 agreement (%)", factor=100),
         ],
-        legend_handles=method_handles(with_lines=False),
+        legend_handles=style.method_handles(with_lines=False),
         path=path,
     )
 
 
 def _plot_against_precision(
-    results: VariantResults,
+    results: variant_results.VariantResults,
     *,
     measures: list[_Measure],
     legend_handles: list[plt.Artist],
-    path: Path,
+    path: pathlib.Path,
 ) -> None:
     """Draw each quantized variant's measures with precision as categories on x, one row of panels per measure and one column per base model.
 
@@ -125,14 +115,14 @@ def _plot_against_precision(
     )
     # The methods sit side by side at each bit width, centered on its tick.
     method_offsets = {
-        method: 0.24 * (index - (len(QUANTIZED_METHODS) - 1) / 2)
-        for index, method in enumerate(QUANTIZED_METHODS)
+        method: 0.24 * (index - (len(names.QUANTIZED_METHODS) - 1) / 2)
+        for index, method in enumerate(names.QUANTIZED_METHODS)
     }
-    with paper_figure(
+    with style.paper_figure(
         path=path,
         height_in=1.5 * len(measures) + 0.35,
         nrows=len(measures),
-        ncols=len(MODEL_NAMES),
+        ncols=len(names.MODEL_NAMES),
         sharex=True,
         sharey="row",
         squeeze=False,
@@ -142,26 +132,26 @@ def _plot_against_precision(
         ):
             row_axes[0].set_ylabel(measure.label)
             for axis, (base_model, model_name) in zip(
-                row_axes, MODEL_NAMES.items(), strict=True
+                row_axes, names.MODEL_NAMES.items(), strict=True
             ):
                 if row_index == 0:
                     axis.set_title(model_name)
                 if measure.log_scale:
                     axis.set_yscale("log")
                 axis.set_xticks(
-                    range(len(bits)), labels=[precision_name(b) for b in bits]
+                    range(len(bits)), labels=[names.precision_name(b) for b in bits]
                 )
                 axis.set_xlim(-0.5, len(bits) - 0.5)
-                style_axis(axis)
+                style.style_axis(axis)
                 if measure.baseline_value is not None:
                     axis.axhline(
                         measure.baseline_value,
-                        color=SECONDARY_COLOR,
+                        color=style.SECONDARY_COLOR,
                         linewidth=0.8,
                         zorder=1,
                     )
                 rows = frame[frame["base_model"] == base_model]
-                for method in QUANTIZED_METHODS:
+                for method in names.QUANTIZED_METHODS:
                     for position, bit_width in enumerate(bits):
                         _draw_variant(
                             axis,
@@ -170,9 +160,9 @@ def _plot_against_precision(
                                 & (rows["bits"] == bit_width)
                             ],
                             measure=measure,
-                            method_style=METHOD_STYLES[method],
+                            method_style=style.METHOD_STYLES[method],
                             x=position + method_offsets[method],
-                            color=MODEL_COLORS[base_model],
+                            color=style.MODEL_COLORS[base_model],
                         )
         figure.legend(
             handles=legend_handles,
@@ -186,7 +176,7 @@ def _draw_variant(
     *,
     variant: pd.DataFrame,
     measure: _Measure,
-    method_style: MethodStyle,
+    method_style: style.MethodStyle,
     x: float,
     color: str,
 ) -> None:
@@ -204,7 +194,7 @@ def _draw_variant(
         return
     value = variant[measure.column] * measure.factor
     if measure.with_interval:
-        draw_interval(
+        style.draw_interval(
             axis,
             x=x,
             value=value,

@@ -1,21 +1,20 @@
+import contextlib
+import dataclasses
+import pathlib
 from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.colors import to_hex
-from matplotlib.ticker import FuncFormatter
+from matplotlib import colors, ticker
 
-from quantcoder.report.names import METHOD_NAMES, MODEL_NAMES, QUANTIZED_METHODS
+from quantcoder.report import names
 
 # One color per base model, matplotlib's default colors in the order of the base models.
 MODEL_COLORS = {
-    base_model: to_hex(color)
+    base_model: colors.to_hex(color)
     for base_model, color in zip(
-        MODEL_NAMES, plt.get_cmap("tab10").colors, strict=False
+        names.MODEL_NAMES, plt.get_cmap("tab10").colors, strict=False
     )
 }
 # Ink for marks that carry no identity, such as reference lines and legend markers.
@@ -75,7 +74,7 @@ _STYLE = {
 }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class MethodStyle:
     """How a quantization method's points and lines are drawn, the same in every figure."""
 
@@ -140,9 +139,9 @@ METHOD_STYLES = {
 }
 
 
-@contextmanager
+@contextlib.contextmanager
 def paper_figure(
-    *, path: Path, height_in: float, nrows: int, ncols: int, **subplot_kwargs
+    *, path: pathlib.Path, height_in: float, nrows: int, ncols: int, **subplot_kwargs
 ) -> Iterator[tuple[plt.Figure, np.ndarray]]:
     """Open a figure as wide as the paper's text in the paper's style, and save it to `path` when the block completes.
 
@@ -195,7 +194,7 @@ def style_axis(axis: plt.Axes) -> None:
     ]:
         if scale == "log":
             scaled_axis.set_major_formatter(
-                FuncFormatter(lambda value, _: f"{value:g}")
+                ticker.FuncFormatter(lambda value, _: f"{value:g}")
             )
 
 
@@ -240,7 +239,7 @@ def model_handles() -> list[plt.Artist]:
     """
     return [
         plt.Line2D([], [], color=MODEL_COLORS[base_model], linewidth=1.5, label=name)
-        for base_model, name in MODEL_NAMES.items()
+        for base_model, name in names.MODEL_NAMES.items()
     ]
 
 
@@ -256,7 +255,7 @@ def method_handles(*, with_lines: bool) -> list[plt.Artist]:
     """
     return [
         METHOD_STYLES[method].legend_handle(
-            label=METHOD_NAMES[method], with_line=with_lines
+            label=names.METHOD_NAMES[method], with_line=with_lines
         )
-        for method in QUANTIZED_METHODS
+        for method in names.QUANTIZED_METHODS
     ]

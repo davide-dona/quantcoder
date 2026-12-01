@@ -1,4 +1,4 @@
-from quantcoder.model_variants import BASELINE_METHOD
+from quantcoder import model_variants
 
 # The order of the blocks of rows in every table and of the colors in every figure.
 MODEL_NAMES = {
@@ -7,8 +7,10 @@ MODEL_NAMES = {
     "qwen3.5-27b": "Qwen3.5-27B",
 }
 # The order of the methods at one bit width.
-METHOD_NAMES = {BASELINE_METHOD: "BF16", "gptq": "GPTQ", "awq": "AWQ"}
-QUANTIZED_METHODS = [method for method in METHOD_NAMES if method != BASELINE_METHOD]
+METHOD_NAMES = {model_variants.BASELINE_METHOD: "BF16", "gptq": "GPTQ", "awq": "AWQ"}
+QUANTIZED_METHODS = [
+    method for method in METHOD_NAMES if method != model_variants.BASELINE_METHOD
+]
 # The names of the outcomes of a LiveCodeBench answer, keyed like `FAILURE_TYPES`.
 OUTCOME_NAMES = {
     "passed": "Pass",

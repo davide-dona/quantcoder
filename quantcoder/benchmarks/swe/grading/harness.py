@@ -1,20 +1,20 @@
+import pathlib
 import subprocess
 import sys
-from pathlib import Path
 
-from quantcoder.benchmarks.swe.grading.resolutions import Resolutions, read_resolutions
-from quantcoder.config import SweBenchConfig
+from quantcoder import config_schemas
+from quantcoder.benchmarks.swe.grading import resolutions as swe_resolutions
 
 
 def grade_patches(
     *,
-    swe_bench: SweBenchConfig,
-    predictions_path: Path,
+    swe_bench: config_schemas.SweBenchConfig,
+    predictions_path: pathlib.Path,
     max_workers: int,
     timeout_s: int,
     run_id: str,
-    work_dir: Path,
-) -> Resolutions:
+    work_dir: pathlib.Path,
+) -> swe_resolutions.Resolutions:
     """Run the SWE-bench harness on an agent's patches and read the status of every task.
 
     Args:
@@ -49,4 +49,6 @@ def grade_patches(
         check=True,
         cwd=work_dir,
     )
-    return read_resolutions(work_dir / "logs" / "evaluation" / run_id / "results.json")
+    return swe_resolutions.read_resolutions(
+        work_dir / "logs" / "evaluation" / run_id / "results.json"
+    )

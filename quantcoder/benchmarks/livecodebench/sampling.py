@@ -1,31 +1,31 @@
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent import futures
 
-from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
-from lcb_runner.lm_styles import LMStyle
-from lcb_runner.prompts.code_generation import format_prompt_generation
-from lcb_runner.utils.extraction_utils import extract_code
-from openai import OpenAI
+import openai
+from lcb_runner import lm_styles
+from lcb_runner.benchmarks import code_generation as code_generation_benchmark
+from lcb_runner.prompts import code_generation as code_generation_prompts
+from lcb_runner.utils import extraction_utils
 
-from quantcoder.benchmarks.livecodebench.answers import GeneratedAnswers
-from quantcoder.config import DecodingConfig
+from quantcoder import config_schemas
+from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
 
 # The prompt and the code extraction LiveCodeBench uses for chat models served behind an OpenAI API.
-_STYLE = LMStyle.OpenAIChat
+_STYLE = lm_styles.LMStyle.OpenAIChat
 
 
 def sample_answers(
     *,
-    problems: list[CodeGenerationProblem],
-    client: OpenAI,
+    problems: list[code_generation_benchmark.CodeGenerationProblem],
+    client: openai.OpenAI,
     model: str,
-    decoding: DecodingConfig,
+    decoding: config_schemas.DecodingConfig,
     max_tokens: int,
     num_samples: int,
     seed: int,
     num_workers: int,
     on_answer: Callable[[], None],
-) -> GeneratedAnswers:
+) -> livecodebench_answers.GeneratedAnswers:
     """Ask the server for `num_samples` answers to each problem, one request per answer.
 
     Args:
@@ -50,7 +50,7 @@ def sample_answers(
         # Request the answer from the server
         response = client.chat.completions.create(
             model=model,
-            messages=format_prompt_generation(problem, _STYLE),
+            messages=code_generation_prompts.format_prompt_generation(problem, _STYLE),
             temperature=decoding.temperature,
             top_p=decoding.top_p,
             presence_penalty=decoding.presence_penalty,
@@ -72,7 +72,7 @@ def sample_answers(
             "contest_date": problem.contest_date,
             "sample_index": sample_index,
             "output": output,
-            "code": extract_code(output, _STYLE),
+            "code": extraction_utils.extract_code(output, _STYLE),
             "prompt_tokens": response.usage.prompt_tokens,
             "completion_tokens": response.usage.completion_tokens,
             "finish_reason": response.choices[0].finish_reason,
@@ -85,6 +85,6 @@ def sample_answers(
         for sample_index in range(num_samples)
     ]
     # Run the jobs in parallel, and collect the results.
-    with ThreadPoolExecutor(max_workers=num_workers) as executor:
+    with futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
         rows = list(executor.map(lambda job: answer(*job), jobs))
-    return GeneratedAnswers.from_rows(rows)
+    return livecodebench_answers.GeneratedAnswers.from_rows(rows)

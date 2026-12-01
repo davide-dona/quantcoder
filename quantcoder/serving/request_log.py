@@ -2,17 +2,17 @@ import contextlib
 import hashlib
 import json
 import os
+import pathlib
 import time
 from collections.abc import Awaitable, Callable, MutableMapping
-from pathlib import Path
 from typing import Any
 
-from quantcoder.tables import JsonlTable
+from quantcoder import tables
 
 _PATH_ENV = "QUANTCODER_REQUEST_LOG"
 
 
-class RequestLog(JsonlTable):
+class RequestLog(tables.JsonlTable):
     """A log of all requests the server has served."""
 
     FILE_NAME = "requests.jsonl"
@@ -37,7 +37,7 @@ class RequestLogMiddleware:
     """
 
     @staticmethod
-    def environment(path: Path) -> dict[str, str]:
+    def environment(path: pathlib.Path) -> dict[str, str]:
         """Return the environment variables to set for the server to log requests.
 
         Args:
@@ -57,7 +57,7 @@ class RequestLogMiddleware:
         self.app = app
         # Retrieve the path from the environment variable,
         # previously set by `RequestLogMiddleware.environment`.
-        self.path = Path(os.environ[_PATH_ENV])
+        self.path = pathlib.Path(os.environ[_PATH_ENV])
 
     async def __call__(
         self,

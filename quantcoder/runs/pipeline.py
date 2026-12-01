@@ -1,22 +1,22 @@
-from pathlib import Path
+import pathlib
 
-from quantcoder.runs.stage import Stage
+from quantcoder.runs import stage
 
-QUANTIZE = Stage(name="quantize")
-UPLOAD = Stage(name="upload")
-SERVE = Stage(name="serve", timestamped=True)
-LIVECODEBENCH_SAMPLE = Stage(
+QUANTIZE = stage.Stage(name="quantize")
+UPLOAD = stage.Stage(name="upload")
+SERVE = stage.Stage(name="serve", timestamped=True)
+LIVECODEBENCH_SAMPLE = stage.Stage(
     name="livecodebench_sample", extra_identity_columns={"run_kind": "string"}
 )
-LIVECODEBENCH_EVALUATE = Stage(
+LIVECODEBENCH_EVALUATE = stage.Stage(
     name="livecodebench_evaluate", extra_identity_columns={"run_kind": "string"}
 )
-SWE_SOLVE = Stage(name="swe_solve")
-SWE_EVALUATE = Stage(name="swe_evaluate")
-FIDELITY = Stage(name="fidelity")
+SWE_SOLVE = stage.Stage(name="swe_solve")
+SWE_EVALUATE = stage.Stage(name="swe_evaluate")
+FIDELITY = stage.Stage(name="fidelity")
 
 
-def checkpoint_dir(quantize_run_dir: Path) -> Path:
+def checkpoint_dir(quantize_run_dir: pathlib.Path) -> pathlib.Path:
     """Return where a quantize run saves its checkpoint.
 
     Args:
@@ -28,7 +28,7 @@ def checkpoint_dir(quantize_run_dir: Path) -> Path:
     return quantize_run_dir / "checkpoint"
 
 
-def report_dir(output_root: str) -> Path:
+def report_dir(output_root: str) -> pathlib.Path:
     """Return where the report stage writes the paper's tables and figure, and the numbers behind them.
 
     Args:
@@ -37,4 +37,4 @@ def report_dir(output_root: str) -> Path:
     Returns:
         Path: The directory.
     """
-    return Path(output_root) / "report"
+    return pathlib.Path(output_root) / "report"

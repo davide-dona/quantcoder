@@ -4,10 +4,10 @@ import ast
 import json
 from typing import TYPE_CHECKING
 
-from quantcoder.tables import ParquetTable
+from quantcoder import tables
 
 if TYPE_CHECKING:
-    from lcb_runner.benchmarks.code_generation import CodeGenerationProblem
+    from lcb_runner.benchmarks import code_generation as code_generation_benchmark
 
 # Why an answer failed, or `passed`.
 FAILURE_TYPES = (
@@ -21,7 +21,7 @@ FAILURE_TYPES = (
 )
 
 
-class GeneratedAnswers(ParquetTable):
+class GeneratedAnswers(tables.ParquetTable):
     """Every sampled answer of one run, one row per problem and sample, before it is tested."""
 
     FILE_NAME = "generated_answers.parquet"
@@ -39,7 +39,7 @@ class GeneratedAnswers(ParquetTable):
     }
 
 
-class Answers(ParquetTable):
+class Answers(tables.ParquetTable):
     """Every sampled answer of one run, one row per problem and sample, with its test result."""
 
     FILE_NAME = "answers.parquet"
@@ -51,7 +51,7 @@ class Answers(ParquetTable):
 
 def evaluate_answers(
     *,
-    problems: list[CodeGenerationProblem],
+    problems: list[code_generation_benchmark.CodeGenerationProblem],
     answers: GeneratedAnswers,
     num_processes: int,
     timeout_s: int,
@@ -67,14 +67,14 @@ def evaluate_answers(
     Returns:
         Answers: The answers with `passed` and `failure_type`.
     """
-    from lcb_runner.evaluation.compute_code_generation_metrics import codegen_metrics
+    from lcb_runner.evaluation import compute_code_generation_metrics
 
     answers = answers.frame.sort_values(
         ["question_id", "sample_index"], ignore_index=True
     )
     codes_per_problem = answers.groupby("question_id", sort=True)["code"].apply(list)
     codes = [codes_per_problem[problem.question_id] for problem in problems]
-    _, results, metadata = codegen_metrics(
+    _, results, metadata = compute_code_generation_metrics.codegen_metrics(
         [problem.get_evaluation_sample() for problem in problems],
         codes,
         k_list=[1],

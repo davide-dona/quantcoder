@@ -3,15 +3,15 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from quantcoder.tables import ParquetTable
+from quantcoder import tables
 
 if TYPE_CHECKING:
+    import torch
+    import transformers
     from jaxtyping import Float, Float64, Int
-    from torch import Tensor
-    from transformers import PreTrainedModel
 
 
-class SequenceComparisons(ParquetTable):
+class SequenceComparisons(tables.ParquetTable):
     """One row per held-out sequence, with sums over its next-token predictions under both models."""
 
     FILE_NAME = "sequence_comparisons.parquet"
@@ -32,8 +32,8 @@ class SequenceComparisons(ParquetTable):
 
 def compare_models(
     *,
-    reference: PreTrainedModel,
-    candidate: PreTrainedModel,
+    reference: transformers.PreTrainedModel,
+    candidate: transformers.PreTrainedModel,
     corpus_indices: list[int],
     input_ids: list[list[int]],
     on_sequence: Callable[[], None],
@@ -72,7 +72,10 @@ def compare_models(
 
 
 def _compare_sequence(
-    *, reference: PreTrainedModel, candidate: PreTrainedModel, input_ids: list[int]
+    *,
+    reference: transformers.PreTrainedModel,
+    candidate: transformers.PreTrainedModel,
+    input_ids: list[int],
 ) -> dict[str, Any]:
     """Compare the two models' next-token predictions on one sequence and sum them up.
 
@@ -119,8 +122,8 @@ def _compare_sequence(
 
 
 def _next_token_logits(
-    *, model: PreTrainedModel, input_ids: list[int]
-) -> Float[Tensor, "P V"]:
+    *, model: transformers.PreTrainedModel, input_ids: list[int]
+) -> Float[torch.Tensor, "P V"]:
     """Run the model on a sequence and return its logits for the token after each position.
 
     Last token is ignored, since it has no next token.
@@ -139,10 +142,10 @@ def _next_token_logits(
 
 def _compare_chunk(
     *,
-    reference_logits: Float[Tensor, "C V"],
-    candidate_logits: Float[Tensor, "C V"],
-    targets: Int[Tensor, "C 1"],
-) -> Float64[Tensor, "4"]:  # noqa: UP037 (a jaxtyping shape, not a forward reference)
+    reference_logits: Float[torch.Tensor, "C V"],
+    candidate_logits: Float[torch.Tensor, "C V"],
+    targets: Int[torch.Tensor, "C 1"],
+) -> Float64[torch.Tensor, "4"]:  # noqa: UP037 (a jaxtyping shape, not a forward reference)
     """Compare the two models' next-token predictions at a chunk of positions.
 
     Args:

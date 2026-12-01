@@ -63,7 +63,7 @@ ignore = ["E501", "F722", "D100", "D104", "D105"]
 # Hydra config schemas and script entry points are documented by their config files.
 [tool.ruff.lint.per-file-ignores]
 "scripts/*" = ["D101", "D103"]
-"quantcoder/config.py" = ["D101"]
+"quantcoder/config_schemas.py" = ["D101"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

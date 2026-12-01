@@ -1,28 +1,19 @@
-from dataclasses import dataclass
-from pathlib import Path
+import dataclasses
+import pathlib
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from quantcoder.model_variants import BASELINE_METHOD
-from quantcoder.report.figures.style import (
-    METHOD_STYLES,
-    MODEL_COLORS,
-    SECONDARY_COLOR,
-    draw_interval,
-    method_handles,
-    model_handles,
-    paper_figure,
-    style_axis,
-)
-from quantcoder.report.names import METHOD_NAMES, MODEL_NAMES, QUANTIZED_METHODS
-from quantcoder.report.results.variant_results import VariantResults
+from quantcoder import model_variants
+from quantcoder.report import names
+from quantcoder.report.figures import style
+from quantcoder.report.results import variant_results
 
 # The BF16 baseline's marker, a star that stands out from the methods' markers.
 _BASELINE_MARKER = "*"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class _Panel:
     """One benchmark's panel."""
 
@@ -33,7 +24,9 @@ class _Panel:
     title: str
 
 
-def plot_scores_against_memory(results: VariantResults, *, path: Path) -> None:
+def plot_scores_against_memory(
+    results: variant_results.VariantResults, *, path: pathlib.Path
+) -> None:
     """Draw each benchmark score, with its interval, against the memory a variant needs.
 
     One panel per benchmark. Each base model has one color and, per quantization method, one
@@ -52,39 +45,39 @@ def plot_scores_against_memory(results: VariantResults, *, path: Path) -> None:
             title="SWE-bench Verified",
         ),
     ]
-    with paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
+    with style.paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
         figure,
         axes,
     ):
         for axis, panel in zip(axes, panels, strict=True):
-            for base_model in MODEL_NAMES:
+            for base_model in names.MODEL_NAMES:
                 _draw_model(
                     axis,
                     rows=frame[frame["base_model"] == base_model],
                     column=panel.column,
-                    color=MODEL_COLORS[base_model],
+                    color=style.MODEL_COLORS[base_model],
                 )
             axis.set_title(panel.title)
             axis.set_ylabel(panel.label)
             _set_memory_axis(axis, memory_gib=frame["full_context_request_gib"])
-            style_axis(axis)
+            style.style_axis(axis)
         figure.supxlabel("Memory (GiB)")
         baseline_handle = plt.Line2D(
             [],
             [],
-            color=SECONDARY_COLOR,
+            color=style.SECONDARY_COLOR,
             marker=_BASELINE_MARKER,
             markersize=7,
             markeredgewidth=0.0,
             linestyle="none",
-            label=METHOD_NAMES[BASELINE_METHOD],
+            label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
         )
         # An empty entry sets the base models apart from the methods.
         spacer = plt.Line2D([], [], linestyle="none", label=" ")
         handles = [
-            *model_handles(),
+            *style.model_handles(),
             spacer,
-            *method_handles(with_lines=True),
+            *style.method_handles(with_lines=True),
             baseline_handle,
         ]
         figure.legend(handles=handles, loc="outside upper center", ncol=len(handles))
@@ -100,7 +93,7 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) 
         color: The base model's color.
     """
     baseline = rows[rows["is_baseline"]]
-    draw_interval(
+    style.draw_interval(
         axis,
         x=rows["full_context_request_gib"],
         value=rows[column] * 100,
@@ -109,7 +102,7 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) 
         color=color,
         zorder=1,
     )
-    for method in QUANTIZED_METHODS:
+    for method in names.QUANTIZED_METHODS:
         variants = rows[rows["quantization_method"] == method].sort_values(
             "full_context_request_gib"
         )
@@ -119,14 +112,14 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) 
             line[column] * 100,
             color=color,
             linewidth=1.1,
-            linestyle=METHOD_STYLES[method].linestyle,
+            linestyle=style.METHOD_STYLES[method].linestyle,
             zorder=2,
         )
         axis.scatter(
             variants["full_context_request_gib"],
             variants[column] * 100,
             zorder=3,
-            **METHOD_STYLES[method].scatter_style(color=color, size=14),
+            **style.METHOD_STYLES[method].scatter_style(color=color, size=14),
         )
     axis.scatter(
         baseline["full_context_request_gib"],

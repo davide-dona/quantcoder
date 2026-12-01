@@ -1,8 +1,8 @@
 import json
-from pathlib import Path
+import pathlib
 from typing import Any, Self
 
-from quantcoder.tables import JsonRowTable
+from quantcoder import tables
 
 _BYTES_PER_GIB = 1024**3
 # Number of bytes each dtype takes in memory. The cache is always bfloat16
@@ -10,7 +10,7 @@ _DTYPE_BYTES = {"float32": 4, "bfloat16": 2, "float16": 2}
 _CACHE_DTYPE_BYTES = _DTYPE_BYTES["bfloat16"]
 
 
-class MemoryFootprint(JsonRowTable):
+class MemoryFootprint(tables.JsonRowTable):
     """The GPU memory a variant needs to serve one request at its full context."""
 
     FILE_NAME = "memory.json"
@@ -23,7 +23,7 @@ class MemoryFootprint(JsonRowTable):
 
     @classmethod
     def of(
-        cls, *, weights_dir: Path, loaded_weights_gib: float, max_model_len: int
+        cls, *, weights_dir: pathlib.Path, loaded_weights_gib: float, max_model_len: int
     ) -> Self:
         """Build the footprint of a served Qwen3.5 model at `max_model_len` tokens.
 

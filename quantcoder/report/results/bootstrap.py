@@ -1,13 +1,13 @@
-from dataclasses import dataclass
+import dataclasses
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
-from quantcoder.config import BootstrapConfig
+from quantcoder import config_schemas
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class _Interval:
     """The bounds of a confidence interval."""
 
@@ -21,7 +21,7 @@ def bootstrap_scores(
     task_column: str,
     value_column: str,
     score_name: str,
-    bootstrap: BootstrapConfig,
+    bootstrap: config_schemas.BootstrapConfig,
 ) -> pd.DataFrame:
     """Return each variant's bootstrap interval of its mean score, and each quantized variant's paired difference to its BF16 baseline.
 
@@ -88,7 +88,7 @@ def _paired_difference(
     baseline: pd.DataFrame,
     task_column: str,
     value_column: str,
-    bootstrap: BootstrapConfig,
+    bootstrap: config_schemas.BootstrapConfig,
 ) -> dict[str, float | bool]:
     """Return a variant's mean per-task difference to its baseline, with a paired bootstrap interval.
 
@@ -120,7 +120,9 @@ def _paired_difference(
     }
 
 
-def _mean_interval(values: np.ndarray, *, bootstrap: BootstrapConfig) -> _Interval:
+def _mean_interval(
+    values: np.ndarray, *, bootstrap: config_schemas.BootstrapConfig
+) -> _Interval:
     """Return the percentile bootstrap interval of the mean of `values`.
 
     Args:

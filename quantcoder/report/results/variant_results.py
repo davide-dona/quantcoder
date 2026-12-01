@@ -2,27 +2,17 @@ from typing import Self
 
 import pandas as pd
 
-from quantcoder.benchmarks.fidelity.metrics import FidelityMetrics
-from quantcoder.benchmarks.livecodebench.answers import FAILURE_TYPES
-from quantcoder.benchmarks.livecodebench.metrics import (
-    LiveCodeBenchMetrics,
-    ProblemScores,
-)
-from quantcoder.benchmarks.swe.metrics import EXIT_REASONS, SweMetrics, SweTasks
-from quantcoder.config import BootstrapConfig
-from quantcoder.model_variants import ModelVariant
-from quantcoder.report.results.bootstrap import bootstrap_scores
-from quantcoder.runs.pipeline import (
-    FIDELITY,
-    LIVECODEBENCH_EVALUATE,
-    SERVE,
-    SWE_EVALUATE,
-)
-from quantcoder.serving.memory_footprint import MemoryFootprint
-from quantcoder.tables import CsvTable
+from quantcoder import config_schemas, model_variants, tables
+from quantcoder.benchmarks.fidelity import metrics as fidelity_metrics
+from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
+from quantcoder.benchmarks.livecodebench import metrics as livecodebench_metrics
+from quantcoder.benchmarks.swe import metrics as swe_metrics
+from quantcoder.report.results import bootstrap as bootstrap_intervals
+from quantcoder.runs import pipeline
+from quantcoder.serving import memory_footprint
 
 
-class VariantResults(CsvTable):
+class VariantResults(tables.CsvTable):
     """Every measure of every variant, one row per variant.
 
     Shares are fractions, and intervals have the coverage of the report's bootstrap. A measure
@@ -32,7 +22,7 @@ class VariantResults(CsvTable):
 
     FILE_NAME = "variant_results.csv"
     COLUMNS = (
-        ModelVariant.IDENTITY_COLUMNS
+        model_variants.ModelVariant.IDENTITY_COLUMNS
         | {
             # Memory to serve one request at the full context
             "loaded_weights_gib": "float64",
@@ -56,7 +46,8 @@ class VariantResults(CsvTable):
             "lcb_output_tokens": "float64",
             "lcb_output_chars": "float64",
             **{
-                f"lcb_share_{failure_type}": "float64" for failure_type in FAILURE_TYPES
+                f"lcb_share_{failure_type}": "float64"
+                for failure_type in livecodebench_answers.FAILURE_TYPES
             },
             # SWE-bench Verified, means per task
             "swe_resolved_rate": "float64",
@@ -68,7 +59,10 @@ class VariantResults(CsvTable):
             "swe_difference_high": "float64",
             "swe_differs": "boolean",  # paired bootstrap interval of the difference excludes zero
             "swe_submitted_rate": "float64",
-            **{f"swe_share_exit_{reason}": "float64" for reason in EXIT_REASONS},
+            **{
+                f"swe_share_exit_{reason}": "float64"
+                for reason in swe_metrics.EXIT_REASONS
+            },
             "swe_steps": "float64",
             "swe_malformed_tool_calls": "float64",
             "swe_repeated_actions": "float64",
@@ -83,7 +77,11 @@ class VariantResults(CsvTable):
 
     @classmethod
     def collect(
-        cls, *, output_root: str, sampled_run_kind: str, bootstrap: BootstrapConfig
+        cls,
+        *,
+        output_root: str,
+        sampled_run_kind: str,
+        bootstrap: config_schemas.BootstrapConfig,
     ) -> Self:
         """Gather the metrics every variant's runs saved, and compare each quantized variant with its BF16.
 
@@ -95,22 +93,26 @@ class VariantResults(CsvTable):
         Returns:
             Self: One row per variant.
         """
-        lcb_metrics = LIVECODEBENCH_EVALUATE.collect(
-            output_root=output_root, table=LiveCodeBenchMetrics
+        lcb_metrics = pipeline.LIVECODEBENCH_EVALUATE.collect(
+            output_root=output_root, table=livecodebench_metrics.LiveCodeBenchMetrics
         )
-        problem_scores = LIVECODEBENCH_EVALUATE.collect(
-            output_root=output_root, table=ProblemScores
+        problem_scores = pipeline.LIVECODEBENCH_EVALUATE.collect(
+            output_root=output_root, table=livecodebench_metrics.ProblemScores
         )
         problem_scores = problem_scores[problem_scores["run_kind"] == sampled_run_kind]
-        swe_tasks = SWE_EVALUATE.collect(output_root=output_root, table=SweTasks)
+        swe_tasks = pipeline.SWE_EVALUATE.collect(
+            output_root=output_root, table=swe_metrics.SweTasks
+        )
         results = cls._merged(
             [
                 # A variant served more than once has one footprint per server, and they agree.
-                SERVE.collect(
-                    output_root=output_root, table=MemoryFootprint
+                pipeline.SERVE.collect(
+                    output_root=output_root, table=memory_footprint.MemoryFootprint
                 ).drop_duplicates("variant"),
                 _fidelity(
-                    FIDELITY.collect(output_root=output_root, table=FidelityMetrics)
+                    pipeline.FIDELITY.collect(
+                        output_root=output_root, table=fidelity_metrics.FidelityMetrics
+                    )
                 ),
                 # LiveCodeBench: pass@k from the sampled runs, with its interval over problems
                 _prefixed(
@@ -120,7 +122,7 @@ class VariantResults(CsvTable):
                     prefix="lcb",
                 ),
                 _prefixed(
-                    bootstrap_scores(
+                    bootstrap_intervals.bootstrap_scores(
                         problem_scores,
                         task_column="question_id",
                         value_column="pass@1",
@@ -131,11 +133,13 @@ class VariantResults(CsvTable):
                 ),
                 # SWE-bench: the resolved rate and the workflow, with the interval over tasks
                 _prefixed(
-                    SWE_EVALUATE.collect(output_root=output_root, table=SweMetrics),
+                    pipeline.SWE_EVALUATE.collect(
+                        output_root=output_root, table=swe_metrics.SweMetrics
+                    ),
                     prefix="swe",
                 ),
                 _prefixed(
-                    bootstrap_scores(
+                    bootstrap_intervals.bootstrap_scores(
                         swe_tasks,
                         task_column="instance_id",
                         value_column="resolved",
@@ -167,7 +171,7 @@ class VariantResults(CsvTable):
             pd.DataFrame: The identity columns, then every frame's measures in order, null
                 where a frame has no row for the variant.
         """
-        identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
+        identity_columns = list(model_variants.ModelVariant.IDENTITY_COLUMNS)
         results = pd.concat(
             [
                 frame[identity_columns]
@@ -199,11 +203,12 @@ def _fidelity(metrics: pd.DataFrame) -> pd.DataFrame:
         pd.DataFrame: The rows of `metrics` without `reference_perplexity`, then one row per
             baseline with only its identity and `perplexity`.
     """
-    identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
+    identity_columns = list(model_variants.ModelVariant.IDENTITY_COLUMNS)
     reference_perplexity = metrics.groupby("base_model")["reference_perplexity"].first()
     baselines = pd.DataFrame(
         [
-            ModelVariant.baseline_of(base_model).identity() | {"perplexity": perplexity}
+            model_variants.ModelVariant.baseline_of(base_model).identity()
+            | {"perplexity": perplexity}
             for base_model, perplexity in reference_perplexity.items()
         ],
         columns=[*identity_columns, "perplexity"],
@@ -242,6 +247,6 @@ def _prefixed(metrics: pd.DataFrame, *, prefix: str) -> pd.DataFrame:
         columns={
             column: f"{prefix}_{column}"
             for column in metrics.columns
-            if column not in ModelVariant.IDENTITY_COLUMNS
+            if column not in model_variants.ModelVariant.IDENTITY_COLUMNS
         }
     )

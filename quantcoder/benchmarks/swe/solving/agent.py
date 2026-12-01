@@ -1,31 +1,25 @@
 import os
+import pathlib
 import subprocess
-from pathlib import Path
 from typing import Any
 
 import yaml
 
-from quantcoder.benchmarks.swe.solving.trajectory_stats import finished_trajectories
-from quantcoder.config import (
-    AgentConfig,
-    ContextConfig,
-    DecodingConfig,
-    EndpointConfig,
-    SweBenchConfig,
-)
-from quantcoder.serving.server import base_url
+from quantcoder import config_schemas
+from quantcoder.benchmarks.swe.solving import trajectory_stats as swe_trajectory_stats
+from quantcoder.serving import server as vllm_server
 
 
 def run_batch(
     *,
-    agent: AgentConfig,
-    swe_bench: SweBenchConfig,
-    decoding: DecodingConfig,
-    endpoint: EndpointConfig,
-    context: ContextConfig,
+    agent: config_schemas.AgentConfig,
+    swe_bench: config_schemas.SweBenchConfig,
+    decoding: config_schemas.DecodingConfig,
+    endpoint: config_schemas.EndpointConfig,
+    context: config_schemas.ContextConfig,
     served_model_name: str,
     tokenizer_id: str,
-    work_dir: Path,
+    work_dir: pathlib.Path,
 ) -> int:
     """Run SWE-agent on every SWE-bench task with one served variant.
 
@@ -60,7 +54,7 @@ def run_batch(
             sort_keys=False,
         )
     )
-    checkout = Path(agent.checkout).resolve()
+    checkout = pathlib.Path(agent.checkout).resolve()
     subprocess.run(
         [
             "sweagent",
@@ -81,10 +75,10 @@ def run_batch(
             "SWE_AGENT_TRAJECTORY_DIR": str(checkout / "trajectories"),
         },
     )
-    return len(finished_trajectories(batch_dir(work_dir)))
+    return len(swe_trajectory_stats.finished_trajectories(batch_dir(work_dir)))
 
 
-def batch_dir(run_dir: Path) -> Path:
+def batch_dir(run_dir: pathlib.Path) -> pathlib.Path:
     """Return the batch's output directory inside a SWE-agent run.
 
     Args:
@@ -96,7 +90,7 @@ def batch_dir(run_dir: Path) -> Path:
     return run_dir / "batch"
 
 
-def predictions_path(run_dir: Path) -> Path:
+def predictions_path(run_dir: pathlib.Path) -> pathlib.Path:
     """Return the patches a SWE-agent run submitted, which the SWE-bench harness evaluates.
 
     Args:
@@ -110,11 +104,11 @@ def predictions_path(run_dir: Path) -> Path:
 
 def _agent_overrides(
     *,
-    agent: AgentConfig,
-    swe_bench: SweBenchConfig,
-    decoding: DecodingConfig,
-    endpoint: EndpointConfig,
-    context: ContextConfig,
+    agent: config_schemas.AgentConfig,
+    swe_bench: config_schemas.SweBenchConfig,
+    decoding: config_schemas.DecodingConfig,
+    endpoint: config_schemas.EndpointConfig,
+    context: config_schemas.ContextConfig,
     served_model_name: str,
     tokenizer_id: str,
 ) -> dict[str, Any]:
@@ -127,7 +121,7 @@ def _agent_overrides(
         "agent": {
             "model": {
                 "name": f"hosted_vllm/{served_model_name}",
-                "api_base": base_url(endpoint),
+                "api_base": vllm_server.base_url(endpoint),
                 "api_key": "EMPTY",
                 "temperature": decoding.temperature,
                 "top_p": decoding.top_p,

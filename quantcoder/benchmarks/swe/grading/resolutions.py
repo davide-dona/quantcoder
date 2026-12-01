@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
+import pathlib
 
-from quantcoder.tables import ParquetTable
+from quantcoder import tables
 
 # The run report's id lists, each with the status of its tasks: a task is in exactly one.
 _STATUSES = {
@@ -13,7 +13,7 @@ _STATUSES = {
 }
 
 
-class Resolutions(ParquetTable):
+class Resolutions(tables.ParquetTable):
     """One row per SWE-bench task, with whether the harness found the agent's patch resolves it."""
 
     FILE_NAME = "resolutions.parquet"
@@ -24,7 +24,7 @@ class Resolutions(ParquetTable):
     }
 
 
-def read_resolutions(path: Path) -> Resolutions:
+def read_resolutions(path: pathlib.Path) -> Resolutions:
     """Read the status of every task from the run report the SWE-bench harness writes as `results.json`.
 
     Args:

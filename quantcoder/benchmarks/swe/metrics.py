@@ -1,10 +1,10 @@
 import re
 from typing import Self
 
-from quantcoder.benchmarks.swe.grading.resolutions import Resolutions
-from quantcoder.benchmarks.swe.solving.trajectory_stats import TrajectoryStats
-from quantcoder.serving.request_log import RequestLog
-from quantcoder.tables import JsonRowTable, ParquetTable
+from quantcoder import tables
+from quantcoder.benchmarks.swe.grading import resolutions as swe_resolutions
+from quantcoder.benchmarks.swe.solving import trajectory_stats as swe_trajectory_stats
+from quantcoder.serving import request_log
 
 # The per-task measures of how the agent worked, which the metrics average over tasks.
 _WORKFLOW_COLUMNS = {
@@ -31,7 +31,7 @@ EXIT_REASONS = (
 )
 
 
-class SweTasks(ParquetTable):
+class SweTasks(tables.ParquetTable):
     """One row per SWE-bench task of one variant: the harness's verdict and how the agent worked.
 
     A task the agent has no finished trajectory for has null workflow measures. Tokens and
@@ -52,9 +52,9 @@ class SweTasks(ParquetTable):
     def of(
         cls,
         *,
-        resolutions: Resolutions,
-        trajectory_stats: TrajectoryStats,
-        requests: RequestLog,
+        resolutions: swe_resolutions.Resolutions,
+        trajectory_stats: swe_trajectory_stats.TrajectoryStats,
+        requests: request_log.RequestLog,
     ) -> Self:
         """Join the verdict, the trajectory and the server's requests of every task.
 
@@ -82,7 +82,7 @@ class SweTasks(ParquetTable):
         return cls(tasks)
 
 
-class SweMetrics(JsonRowTable):
+class SweMetrics(tables.JsonRowTable):
     """The metrics of one variant on SWE-bench: the resolved and submitted rates, the share of each exit reason and the mean of each workflow measure per task."""
 
     FILE_NAME = "metrics.json"

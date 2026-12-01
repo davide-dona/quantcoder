@@ -1,14 +1,14 @@
-from dataclasses import dataclass
+import dataclasses
 from typing import Any, Self
 
-from hydra.utils import instantiate
+from hydra import utils as hydra_utils
 
-from quantcoder.config import ModelConfig, QuantizationConfig
+from quantcoder import config_schemas
 
 BASELINE_METHOD = "bf16"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class WeightSource:
     """A pinned location of model weights on the Hugging Face Hub."""
 
@@ -16,7 +16,7 @@ class WeightSource:
     revision: str
 
     @classmethod
-    def from_config(cls, model: ModelConfig) -> Self:
+    def from_config(cls, model: config_schemas.ModelConfig) -> Self:
         """Return the official checkpoint of a base model.
 
         Args:
@@ -28,7 +28,7 @@ class WeightSource:
         return cls(repo_id=model.hf_id, revision=model.revision)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class ModelVariant:
     """One base model at one quantization method and precision."""
 
@@ -54,7 +54,11 @@ class ModelVariant:
             )
 
     @classmethod
-    def from_config(cls, model: ModelConfig, quantization: QuantizationConfig) -> Self:
+    def from_config(
+        cls,
+        model: config_schemas.ModelConfig,
+        quantization: config_schemas.QuantizationConfig,
+    ) -> Self:
         """Build a model variant from a model and quantization config.
 
         Args:
@@ -130,7 +134,7 @@ class ModelVariant:
         return WeightSource(repo_id=hf_repo_id, revision=self.name)
 
 
-def quantization_recipe(quantization: QuantizationConfig) -> list[Any]:
+def quantization_recipe(quantization: config_schemas.QuantizationConfig) -> list[Any]:
     """Build the llm-compressor modifiers that quantize a model to one method and precision.
 
     Every method quantizes the weights of the Linear layers outside `ignore`, in groups
@@ -152,8 +156,8 @@ def quantization_recipe(quantization: QuantizationConfig) -> list[Any]:
         "group_size": precision.group_size,
     }
     return [
-        *instantiate(method.preparation, _convert_="all"),
-        instantiate(
+        *hydra_utils.instantiate(method.preparation, _convert_="all"),
+        hydra_utils.instantiate(
             method.modifier,
             ignore=method.ignore,
             config_groups={

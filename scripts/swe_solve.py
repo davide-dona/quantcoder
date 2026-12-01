@@ -1,48 +1,42 @@
-from dataclasses import dataclass
-from importlib.metadata import version
+import dataclasses
+from importlib import metadata
 
 import hydra
-from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
+import omegaconf
+from hydra.core import config_store
 
-from quantcoder.benchmarks.swe.solving.agent import run_batch
-from quantcoder.config import (
-    AgentConfig,
-    ContextConfig,
-    DecodingConfig,
-    EndpointConfig,
-    ModelConfig,
-    QuantizationConfig,
-    SweBenchConfig,
-    check_complete,
-)
-from quantcoder.model_variants import ModelVariant
-from quantcoder.runs.pipeline import SWE_SOLVE
+from quantcoder import config_schemas, model_variants
+from quantcoder.benchmarks.swe.solving import agent
+from quantcoder.runs import pipeline
 
 
-@dataclass
+@dataclasses.dataclass
 class SweSolveConfig:
-    model: ModelConfig = MISSING
-    quantization: QuantizationConfig = MISSING
-    decoding: DecodingConfig = MISSING
-    endpoint: EndpointConfig = MISSING
-    context: ContextConfig = MISSING
-    swe_bench: SweBenchConfig = MISSING
-    num_tasks: int = MISSING
-    agent: AgentConfig = MISSING
-    output_root: str = MISSING
+    model: config_schemas.ModelConfig = omegaconf.MISSING
+    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
+    decoding: config_schemas.DecodingConfig = omegaconf.MISSING
+    endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
+    context: config_schemas.ContextConfig = omegaconf.MISSING
+    swe_bench: config_schemas.SweBenchConfig = omegaconf.MISSING
+    num_tasks: int = omegaconf.MISSING
+    agent: config_schemas.AgentConfig = omegaconf.MISSING
+    output_root: str = omegaconf.MISSING
 
 
-ConfigStore.instance().store(name="swe_solve_schema", node=SweSolveConfig)
+config_store.ConfigStore.instance().store(name="swe_solve_schema", node=SweSolveConfig)
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/swe_solve")
 def main(config: SweSolveConfig) -> None:
-    check_complete(config)
+    config_schemas.check_complete(config)
     # Build the model variant from the config
-    model_variant = ModelVariant.from_config(config.model, config.quantization)
+    model_variant = model_variants.ModelVariant.from_config(
+        config.model, config.quantization
+    )
     # Skip the variant if its batch already finished
-    run = SWE_SOLVE.run_of(output_root=config.output_root, variant=model_variant)
+    run = pipeline.SWE_SOLVE.run_of(
+        output_root=config.output_root, variant=model_variant
+    )
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return
@@ -50,15 +44,15 @@ def main(config: SweSolveConfig) -> None:
     with run.resume(
         config=config,
         environment={
-            "sweagent_version": version("sweagent"),
-            "swe_rex_version": version("swe-rex"),
+            "sweagent_version": metadata.version("sweagent"),
+            "swe_rex_version": metadata.version("swe-rex"),
         },
     ) as work_dir:
         print(
             f"Running SWE-agent with {model_variant.name} on {config.swe_bench.hf_id}"
         )
         # Run SWE-agent on every task against the variant's server, resuming a partial batch
-        num_finished = run_batch(
+        num_finished = agent.run_batch(
             agent=config.agent,
             swe_bench=config.swe_bench,
             decoding=config.decoding,

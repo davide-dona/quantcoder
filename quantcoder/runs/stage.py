@@ -1,20 +1,19 @@
+import contextlib
+import dataclasses
+import datetime
 import json
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
+import omegaconf
 import pandas as pd
-from omegaconf import DictConfig, OmegaConf
 
-from quantcoder.model_variants import ModelVariant
-from quantcoder.tables import Table
+from quantcoder import model_variants, tables
 
 _RECORD_FILE = "run.json"
 # Records, for each table saved into a finished run, the code that computed it.
@@ -23,18 +22,22 @@ _DERIVED_RECORD_FILE = "derived.json"
 _PARTIAL_SUFFIX = ".partial"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class Stage:
     """A pipeline stage, which keeps its runs under `<output_root>/<name>/<variant>/`."""
 
     name: str
     # The identity fields a run has beyond its variant, each a level of the run directory, with their dtypes.
-    extra_identity_columns: Mapping[str, str] = field(default_factory=dict)
+    extra_identity_columns: Mapping[str, str] = dataclasses.field(default_factory=dict)
     # Whether every start is a new run in a timestamped directory, as for a server.
     timestamped: bool = False
 
     def run_of(
-        self, *, output_root: str, variant: ModelVariant, **extra_identity: str
+        self,
+        *,
+        output_root: str,
+        variant: model_variants.ModelVariant,
+        **extra_identity: str,
     ) -> "StageRun":
         """Return the run of a variant.
 
@@ -46,11 +49,11 @@ class Stage:
         Returns:
             StageRun: The run, which may or may not exist yet.
         """
-        run_dir = Path(output_root) / self.name / variant.name
+        run_dir = pathlib.Path(output_root) / self.name / variant.name
         for key in self.extra_identity_columns:
             run_dir /= extra_identity[key]
         if self.timestamped:
-            run_dir /= datetime.now().strftime("%Y%m%d-%H%M%S")
+            run_dir /= datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         return StageRun(
             stage_name=self.name,
             dir=run_dir,
@@ -62,8 +65,8 @@ class Stage:
         self,
         *,
         output_root: str,
-        table: type[Table],
-        variant: ModelVariant | None = None,
+        table: type[tables.Table],
+        variant: model_variants.ModelVariant | None = None,
     ) -> pd.DataFrame:
         """Stack one table from every finished run that saved it, each row tagged with its run's identity.
 
@@ -75,7 +78,7 @@ class Stage:
         Returns:
             pd.DataFrame: The rows of every run, with the identity columns first.
         """
-        identity_columns = ModelVariant.IDENTITY_COLUMNS | dict(
+        identity_columns = model_variants.ModelVariant.IDENTITY_COLUMNS | dict(
             self.extra_identity_columns
         )
         schema = identity_columns | table.COLUMNS
@@ -95,10 +98,10 @@ class Stage:
         return pd.concat(frames, ignore_index=True)[list(schema)].astype(schema)
 
     def _finished_run_dirs(
-        self, output_root: str, *, variant: ModelVariant | None
-    ) -> list[Path]:
+        self, output_root: str, *, variant: model_variants.ModelVariant | None
+    ) -> list[pathlib.Path]:
         """Return the directories that hold a run record, outside any partial run, of one variant or of all."""
-        stage_dir = Path(output_root) / self.name
+        stage_dir = pathlib.Path(output_root) / self.name
         search_dir = stage_dir if variant is None else stage_dir / variant.name
         return sorted(
             path.parent
@@ -110,12 +113,12 @@ class Stage:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class StageRun:
     """One run of a stage: its directory and the identity its record holds."""
 
     stage_name: str
-    dir: Path
+    dir: pathlib.Path
     identity: dict[str, Any]
 
     @property
@@ -123,10 +126,10 @@ class StageRun:
         """Whether the run directory exists, which happens only when the run finished."""
         return self.dir.exists()
 
-    @contextmanager
+    @contextlib.contextmanager
     def open(
-        self, *, config: DictConfig, environment: dict[str, Any]
-    ) -> Iterator[Path]:
+        self, *, config: omegaconf.DictConfig, environment: dict[str, Any]
+    ) -> Iterator[pathlib.Path]:
         """Yield a fresh working directory that becomes the run directory only if the block completes.
 
         Leftovers of a crashed attempt are discarded.
@@ -146,10 +149,10 @@ class StageRun:
         yield work_dir
         work_dir.rename(self.dir)
 
-    @contextmanager
+    @contextlib.contextmanager
     def resume(
-        self, *, config: DictConfig, environment: dict[str, Any]
-    ) -> Iterator[Path]:
+        self, *, config: omegaconf.DictConfig, environment: dict[str, Any]
+    ) -> Iterator[pathlib.Path]:
         """Yield a working directory that keeps what earlier attempts wrote, and becomes the run directory when the block completes.
 
         Args:
@@ -165,7 +168,9 @@ class StageRun:
         yield work_dir
         work_dir.rename(self.dir)
 
-    def create(self, *, config: DictConfig, environment: dict[str, Any]) -> Path:
+    def create(
+        self, *, config: omegaconf.DictConfig, environment: dict[str, Any]
+    ) -> pathlib.Path:
         """Create the run directory and its record at once, for a run that never ends on its own, such as a server.
 
         Args:
@@ -179,7 +184,7 @@ class StageRun:
         self._write_record(self.dir, config=config, environment=environment)
         return self.dir
 
-    def save_derived(self, table: Table) -> None:
+    def save_derived(self, table: tables.Table) -> None:
         """Save into the finished run a table computed from its own files, replacing an earlier one.
 
         The table is written under a temporary name and renamed, so a reader never sees half
@@ -196,7 +201,9 @@ class StageRun:
         record_path = self.dir / _DERIVED_RECORD_FILE
         records = json.loads(record_path.read_text()) if record_path.exists() else {}
         records[table.FILE_NAME] = {
-            "computed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "computed_at": datetime.datetime.now(datetime.UTC).isoformat(
+                timespec="seconds"
+            ),
             "git_revision": _git("rev-parse", "HEAD"),
             "git_dirty": bool(_git("status", "--porcelain")),
         }
@@ -210,21 +217,29 @@ class StageRun:
         """
         return json.loads((self.dir / _RECORD_FILE).read_text())
 
-    def _work_dir(self) -> Path:
+    def _work_dir(self) -> pathlib.Path:
         """Return the directory the run is written in until it finishes."""
         return self.dir.with_name(self.dir.name + _PARTIAL_SUFFIX)
 
     def _write_record(
-        self, run_dir: Path, *, config: DictConfig, environment: dict[str, Any]
+        self,
+        run_dir: pathlib.Path,
+        *,
+        config: omegaconf.DictConfig,
+        environment: dict[str, Any],
     ) -> None:
         """Save what produced the run: its config, command line, code revision and environment."""
-        (run_dir / "config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
+        (run_dir / "config.yaml").write_text(
+            omegaconf.OmegaConf.to_yaml(config, resolve=True)
+        )
         record = {
             "stage": self.stage_name,
             "identity": self.identity,
             "environment": environment,
             "command": sys.argv,
-            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "started_at": datetime.datetime.now(datetime.UTC).isoformat(
+                timespec="seconds"
+            ),
             "git_revision": _git("rev-parse", "HEAD"),
             "git_dirty": bool(_git("status", "--porcelain")),
         }

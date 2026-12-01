@@ -2,14 +2,14 @@ from typing import Self
 
 import numpy as np
 
-from quantcoder.benchmarks.livecodebench.answers import FAILURE_TYPES, Answers
-from quantcoder.tables import JsonRowTable, ParquetTable
+from quantcoder import tables
+from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
 
 # The k of each pass@k reported.
 PASS_AT_KS = (1, 5)
 
 
-class ProblemScores(ParquetTable):
+class ProblemScores(tables.ParquetTable):
     """The pass@k of one run on each problem."""
 
     FILE_NAME = "problem_scores.parquet"
@@ -21,7 +21,7 @@ class ProblemScores(ParquetTable):
     }
 
     @classmethod
-    def of(cls, answers: Answers) -> Self:
+    def of(cls, answers: livecodebench_answers.Answers) -> Self:
         """Score every problem from its tested answers.
 
         Args:
@@ -44,7 +44,7 @@ class ProblemScores(ParquetTable):
         return cls(per_problem)
 
 
-class LiveCodeBenchMetrics(JsonRowTable):
+class LiveCodeBenchMetrics(tables.JsonRowTable):
     """The metrics of one run. Shares are fractions."""
 
     FILE_NAME = "metrics.json"
@@ -52,11 +52,16 @@ class LiveCodeBenchMetrics(JsonRowTable):
         **{f"pass@{k}": "float64" for k in PASS_AT_KS},  # means over problems
         "output_tokens": "float64",  # means over answers
         "output_chars": "float64",
-        **{f"share_{failure_type}": "float64" for failure_type in FAILURE_TYPES},
+        **{
+            f"share_{failure_type}": "float64"
+            for failure_type in livecodebench_answers.FAILURE_TYPES
+        },
     }
 
     @classmethod
-    def of(cls, *, answers: Answers, problem_scores: ProblemScores) -> Self:
+    def of(
+        cls, *, answers: livecodebench_answers.Answers, problem_scores: ProblemScores
+    ) -> Self:
         """Summarize one run.
 
         Args:
@@ -81,7 +86,7 @@ class LiveCodeBenchMetrics(JsonRowTable):
                         f"share_{failure_type}": (
                             answer_frame["failure_type"] == failure_type
                         ).mean()
-                        for failure_type in FAILURE_TYPES
+                        for failure_type in livecodebench_answers.FAILURE_TYPES
                     },
                 }
             ]

@@ -1,41 +1,36 @@
-from dataclasses import dataclass
+import dataclasses
 
 import hydra
-from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
+import omegaconf
+from hydra.core import config_store
 
-from quantcoder.config import (
-    HfRepoConfig,
-    ModelConfig,
-    QuantizationConfig,
-    check_complete,
-)
-from quantcoder.hub import publish_variant
-from quantcoder.model_variants import ModelVariant
-from quantcoder.runs.pipeline import QUANTIZE, UPLOAD, checkpoint_dir
+from quantcoder import config_schemas, hub, model_variants
+from quantcoder.runs import pipeline
 
 
-@dataclass
+@dataclasses.dataclass
 class UploadConfig:
-    model: ModelConfig = MISSING
-    quantization: QuantizationConfig = MISSING
-    hf_repo: HfRepoConfig = MISSING
-    output_root: str = MISSING
+    model: config_schemas.ModelConfig = omegaconf.MISSING
+    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
+    hf_repo: config_schemas.HfRepoConfig = omegaconf.MISSING
+    output_root: str = omegaconf.MISSING
 
 
-ConfigStore.instance().store(name="upload_schema", node=UploadConfig)
+config_store.ConfigStore.instance().store(name="upload_schema", node=UploadConfig)
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/upload")
 def main(config: UploadConfig) -> None:
-    check_complete(config)
+    config_schemas.check_complete(config)
     # Build the model variant from the config
-    model_variant = ModelVariant.from_config(config.model, config.quantization)
+    model_variant = model_variants.ModelVariant.from_config(
+        config.model, config.quantization
+    )
     # Find the quantize run that holds the checkpoint, and skip the variant if it is already uploaded
-    quantize_run = QUANTIZE.run_of(
+    quantize_run = pipeline.QUANTIZE.run_of(
         output_root=config.output_root, variant=model_variant
     )
-    run = UPLOAD.run_of(output_root=config.output_root, variant=model_variant)
+    run = pipeline.UPLOAD.run_of(output_root=config.output_root, variant=model_variant)
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return
@@ -46,8 +41,8 @@ def main(config: UploadConfig) -> None:
     ):
         print(f"Uploading {model_variant.name} to {config.hf_repo.repo_id}")
         # Publish the checkpoint to the variant's branch of the variants repo
-        commit = publish_variant(
-            checkpoint_dir=checkpoint_dir(quantize_run.dir),
+        commit = hub.publish_variant(
+            checkpoint_dir=pipeline.checkpoint_dir(quantize_run.dir),
             repo_id=config.hf_repo.repo_id,
             branch=model_variant.name,
         )

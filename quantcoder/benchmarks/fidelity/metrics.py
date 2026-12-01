@@ -2,11 +2,11 @@ from typing import Self
 
 import numpy as np
 
-from quantcoder.benchmarks.fidelity.sequence_comparisons import SequenceComparisons
-from quantcoder.tables import JsonRowTable
+from quantcoder import tables
+from quantcoder.benchmarks.fidelity import sequence_comparisons
 
 
-class FidelityMetrics(JsonRowTable):
+class FidelityMetrics(tables.JsonRowTable):
     """How closely one quantized variant follows its BF16 reference, per prediction, every token weighed alike."""
 
     FILE_NAME = "metrics.json"
@@ -18,7 +18,7 @@ class FidelityMetrics(JsonRowTable):
     }
 
     @classmethod
-    def of(cls, comparisons: SequenceComparisons) -> Self:
+    def of(cls, comparisons: sequence_comparisons.SequenceComparisons) -> Self:
         """Summarize the sums of every sequence.
 
         Args:

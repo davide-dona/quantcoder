@@ -1,24 +1,20 @@
+import dataclasses
 import json
 import os
+import pathlib
 import re
 import subprocess
 import time
+import types
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
-from pathlib import Path
-from types import TracebackType
 from typing import Self
 
-from quantcoder.config import (
-    ContextConfig,
-    EndpointConfig,
-    VllmConfig,
-)
-from quantcoder.serving.request_log import RequestLogMiddleware
+from quantcoder import config_schemas
+from quantcoder.serving import request_log
 
 
-def base_url(endpoint: EndpointConfig) -> str:
+def base_url(endpoint: config_schemas.EndpointConfig) -> str:
     """Return the OpenAI-compatible endpoint of the server.
 
     Args:
@@ -30,30 +26,30 @@ def base_url(endpoint: EndpointConfig) -> str:
     return f"{_root_url(endpoint)}/v1"
 
 
-def _root_url(endpoint: EndpointConfig) -> str:
+def _root_url(endpoint: config_schemas.EndpointConfig) -> str:
     """Return the server's address, such as `http://127.0.0.1:8000`."""
     return f"http://{endpoint.host}:{endpoint.port}"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclasses.dataclass(frozen=True, slots=True)
 class VllmServer:
     """A running vLLM server for one variant."""
 
     process: subprocess.Popen
-    endpoint: EndpointConfig
-    log_path: Path
+    endpoint: config_schemas.EndpointConfig
+    log_path: pathlib.Path
 
     @classmethod
     def start(
         cls,
         *,
-        weights_dir: Path,
+        weights_dir: pathlib.Path,
         served_model_name: str,
-        vllm: VllmConfig,
-        endpoint: EndpointConfig,
-        context: ContextConfig,
-        log_path: Path,
-        request_log_path: Path,
+        vllm: config_schemas.VllmConfig,
+        endpoint: config_schemas.EndpointConfig,
+        context: config_schemas.ContextConfig,
+        log_path: pathlib.Path,
+        request_log_path: pathlib.Path,
     ) -> Self:
         """Start a server that logs every chat completion.
 
@@ -96,7 +92,7 @@ class VllmServer:
             "--default-chat-template-kwargs",
             json.dumps({"enable_thinking": vllm.enable_thinking}),
             "--middleware",
-            f"{RequestLogMiddleware.__module__}.{RequestLogMiddleware.__qualname__}",
+            f"{request_log.RequestLogMiddleware.__module__}.{request_log.RequestLogMiddleware.__qualname__}",
         ]
         with log_path.open("w") as log:
             process = subprocess.Popen(
@@ -105,7 +101,7 @@ class VllmServer:
                 stderr=subprocess.STDOUT,
                 env={
                     **os.environ,
-                    **RequestLogMiddleware.environment(request_log_path),
+                    **request_log.RequestLogMiddleware.environment(request_log_path),
                 },
             )
         return cls(process=process, endpoint=endpoint, log_path=log_path)
@@ -170,7 +166,7 @@ class VllmServer:
         self,
         exc_type: type[BaseException] | None,
         exc_value: BaseException | None,
-        traceback: TracebackType | None,
+        traceback: types.TracebackType | None,
     ) -> None:
         if self.process.poll() is None:
             self.terminate()

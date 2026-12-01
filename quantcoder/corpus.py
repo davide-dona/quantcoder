@@ -1,11 +1,11 @@
+import datasets
 import numpy as np
-from datasets import Dataset, load_dataset
-from transformers import PreTrainedTokenizerBase
+import transformers
 
-from quantcoder.config import CorpusConfig
+from quantcoder import config_schemas
 
 
-def calibration_pool(corpus: CorpusConfig) -> Dataset:
+def calibration_pool(corpus: config_schemas.CorpusConfig) -> datasets.Dataset:
     """Load the rows of the corpus that calibration samples are drawn from.
 
     Args:
@@ -18,7 +18,7 @@ def calibration_pool(corpus: CorpusConfig) -> Dataset:
     return rows.select(range(len(rows) - corpus.heldout_size))
 
 
-def heldout_rows(corpus: CorpusConfig) -> Dataset:
+def heldout_rows(corpus: config_schemas.CorpusConfig) -> datasets.Dataset:
     """Load the rows of the corpus that are never used for calibration.
 
     Args:
@@ -31,9 +31,9 @@ def heldout_rows(corpus: CorpusConfig) -> Dataset:
     return rows.select(range(len(rows) - corpus.heldout_size, len(rows)))
 
 
-def _load_shuffled(corpus: CorpusConfig) -> Dataset:
+def _load_shuffled(corpus: config_schemas.CorpusConfig) -> datasets.Dataset:
     """Load the corpus of coding problems with solutions, number its rows, and shuffle them by the split seed."""
-    rows = load_dataset(corpus.hf_id, revision=corpus.revision, split="train")
+    rows = datasets.load_dataset(corpus.hf_id, revision=corpus.revision, split="train")
     missing = {"problem", "solution"} - set(rows.column_names)
     if missing:
         raise ValueError(
@@ -44,8 +44,8 @@ def _load_shuffled(corpus: CorpusConfig) -> Dataset:
 
 
 def sample_rows(
-    pool: Dataset, *, num_samples: int, generator: np.random.Generator
-) -> Dataset:
+    pool: datasets.Dataset, *, num_samples: int, generator: np.random.Generator
+) -> datasets.Dataset:
     """Sample a number of rows from the calibration pool, without replacement.
 
     Args:
@@ -61,9 +61,9 @@ def sample_rows(
 
 
 def encode_rows(
-    rows: Dataset,
+    rows: datasets.Dataset,
     *,
-    tokenizer: PreTrainedTokenizerBase,
+    tokenizer: transformers.PreTrainedTokenizerBase,
     max_seq_length: int,
 ) -> list[list[int]]:
     """Encode the rows of problems and solutions into tokens.

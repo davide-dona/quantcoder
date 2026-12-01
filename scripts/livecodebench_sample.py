@@ -1,43 +1,34 @@
-from dataclasses import dataclass
-from importlib.metadata import version
+import dataclasses
+from importlib import metadata
 
 import hydra
-from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
-from openai import OpenAI
+import omegaconf
+import openai
+from hydra.core import config_store
 
-from quantcoder.benchmarks.livecodebench.answers import GeneratedAnswers
-from quantcoder.benchmarks.livecodebench.problems import load_problems
-from quantcoder.benchmarks.livecodebench.sampling import sample_answers
-from quantcoder.config import (
-    EndpointConfig,
-    LiveCodeBenchProblemsConfig,
-    LiveCodeBenchRunConfig,
-    ModelConfig,
-    QuantizationConfig,
-    check_complete,
-)
-from quantcoder.model_variants import ModelVariant
-from quantcoder.progress import progress_printer
-from quantcoder.runs.pipeline import LIVECODEBENCH_SAMPLE
-from quantcoder.serving.server import base_url
+from quantcoder import config_schemas, model_variants, progress
+from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
+from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
+from quantcoder.benchmarks.livecodebench import sampling
+from quantcoder.runs import pipeline
+from quantcoder.serving import server as vllm_server
 
 
-@dataclass
+@dataclasses.dataclass
 class LiveCodeBenchSampleConfig:
-    model: ModelConfig = MISSING
-    quantization: QuantizationConfig = MISSING
-    endpoint: EndpointConfig = MISSING
-    livecodebench_run: LiveCodeBenchRunConfig = MISSING
-    problems: LiveCodeBenchProblemsConfig = MISSING
-    max_tokens: int = MISSING
-    seed: int = MISSING
-    num_workers: int = MISSING
-    request_timeout_s: float = MISSING
-    output_root: str = MISSING
+    model: config_schemas.ModelConfig = omegaconf.MISSING
+    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
+    endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
+    livecodebench_run: config_schemas.LiveCodeBenchRunConfig = omegaconf.MISSING
+    problems: config_schemas.LiveCodeBenchProblemsConfig = omegaconf.MISSING
+    max_tokens: int = omegaconf.MISSING
+    seed: int = omegaconf.MISSING
+    num_workers: int = omegaconf.MISSING
+    request_timeout_s: float = omegaconf.MISSING
+    output_root: str = omegaconf.MISSING
 
 
-ConfigStore.instance().store(
+config_store.ConfigStore.instance().store(
     name="livecodebench_sample_schema", node=LiveCodeBenchSampleConfig
 )
 
@@ -48,12 +39,14 @@ ConfigStore.instance().store(
     config_name="stages/livecodebench_sample",
 )
 def main(config: LiveCodeBenchSampleConfig) -> None:
-    check_complete(config)
+    config_schemas.check_complete(config)
     # Build the model variant from the config
-    model_variant = ModelVariant.from_config(config.model, config.quantization)
+    model_variant = model_variants.ModelVariant.from_config(
+        config.model, config.quantization
+    )
     livecodebench_run = config.livecodebench_run
     # Skip the run if this variant already has one of this kind
-    run = LIVECODEBENCH_SAMPLE.run_of(
+    run = pipeline.LIVECODEBENCH_SAMPLE.run_of(
         output_root=config.output_root,
         variant=model_variant,
         run_kind=livecodebench_run.name,
@@ -63,9 +56,9 @@ def main(config: LiveCodeBenchSampleConfig) -> None:
         return
 
     # Load the problems of the date window, and a client of the variant's server
-    problems = load_problems(config.problems)
-    client = OpenAI(
-        base_url=base_url(config.endpoint),
+    problems = livecodebench_problems.load_problems(config.problems)
+    client = openai.OpenAI(
+        base_url=vllm_server.base_url(config.endpoint),
         api_key="EMPTY",
         timeout=config.request_timeout_s,
         max_retries=5,
@@ -73,14 +66,14 @@ def main(config: LiveCodeBenchSampleConfig) -> None:
 
     with run.open(
         config=config,
-        environment={"livecodebench_version": version("livecodebench")},
+        environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
         print(
             f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_samples} "
             f"samples ({livecodebench_run.name})"
         )
         # Sample the answers to every problem from the server, and save them untested
-        generated = sample_answers(
+        generated = sampling.sample_answers(
             problems=problems,
             client=client,
             model=model_variant.name,
@@ -89,13 +82,13 @@ def main(config: LiveCodeBenchSampleConfig) -> None:
             num_samples=livecodebench_run.num_samples,
             seed=config.seed,
             num_workers=config.num_workers,
-            on_answer=progress_printer(
+            on_answer=progress.progress_printer(
                 total=len(problems) * livecodebench_run.num_samples,
                 every=500,
                 noun="answers",
             ),
         )
-        generated.save(work_dir / GeneratedAnswers.FILE_NAME)
+        generated.save(work_dir / livecodebench_answers.GeneratedAnswers.FILE_NAME)
 
     print(f"Run directory: {run.dir}")
 

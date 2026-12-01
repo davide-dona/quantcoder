@@ -1,58 +1,52 @@
-from dataclasses import dataclass
+import dataclasses
 
 import hydra
-from hydra.core.config_store import ConfigStore
-from omegaconf import MISSING
+import omegaconf
+from hydra.core import config_store
 
-from quantcoder.config import BootstrapConfig, check_complete
-from quantcoder.report.figures.memory import plot_scores_against_memory
-from quantcoder.report.figures.precision import plot_accuracy, plot_fidelity
-from quantcoder.report.results.variant_results import VariantResults
-from quantcoder.report.tables.fidelity import FIDELITY_TABLE
-from quantcoder.report.tables.livecodebench import (
-    LIVECODEBENCH_OUTCOMES_TABLE,
-    LIVECODEBENCH_TABLE,
-)
-from quantcoder.report.tables.swe_bench import SWE_BENCH_TABLE, WORKFLOW_TABLE
-from quantcoder.runs.pipeline import report_dir
+from quantcoder import config_schemas
+from quantcoder.report.figures import memory, precision
+from quantcoder.report.results import variant_results
+from quantcoder.report.tables import fidelity, livecodebench, swe_bench
+from quantcoder.runs import pipeline
 
 
-@dataclass
+@dataclasses.dataclass
 class ReportConfig:
-    output_root: str = MISSING
-    sampled_run_kind: str = MISSING
-    bootstrap: BootstrapConfig = MISSING
+    output_root: str = omegaconf.MISSING
+    sampled_run_kind: str = omegaconf.MISSING
+    bootstrap: config_schemas.BootstrapConfig = omegaconf.MISSING
 
 
-ConfigStore.instance().store(name="report_schema", node=ReportConfig)
+config_store.ConfigStore.instance().store(name="report_schema", node=ReportConfig)
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/report")
 def main(config: ReportConfig) -> None:
-    check_complete(config)
+    config_schemas.check_complete(config)
     # Gather the metrics of every variant, and compare each quantized variant with its BF16
-    results = VariantResults.collect(
+    results = variant_results.VariantResults.collect(
         output_root=config.output_root,
         sampled_run_kind=config.sampled_run_kind,
         bootstrap=config.bootstrap,
     )
-    directory = report_dir(config.output_root)
+    directory = pipeline.report_dir(config.output_root)
     directory.mkdir(parents=True, exist_ok=True)
     # Save the numbers behind the tables, then write the tables and figures the paper inputs
-    results.save(directory / VariantResults.FILE_NAME)
+    results.save(directory / variant_results.VariantResults.FILE_NAME)
     outputs = {
         # RQ1: what quantization changes, against precision, for each base model
-        "figure_rq1_accuracy.pdf": plot_accuracy,
-        "figure_rq1_fidelity.pdf": plot_fidelity,
+        "figure_rq1_accuracy.pdf": precision.plot_accuracy,
+        "figure_rq1_fidelity.pdf": precision.plot_fidelity,
         # RQ2: the scores against the memory a variant needs
-        "figure_rq2_memory.pdf": plot_scores_against_memory,
+        "figure_rq2_memory.pdf": memory.plot_scores_against_memory,
         # RQ3: how the agent works on SWE-bench
-        "table_rq3_workflow.tex": WORKFLOW_TABLE.write,
+        "table_rq3_workflow.tex": swe_bench.WORKFLOW_TABLE.write,
         # Appendix
-        "table_appendix_fidelity.tex": FIDELITY_TABLE.write,
-        "table_appendix_livecodebench.tex": LIVECODEBENCH_TABLE.write,
-        "table_appendix_livecodebench_outcomes.tex": LIVECODEBENCH_OUTCOMES_TABLE.write,
-        "table_appendix_swe_bench.tex": SWE_BENCH_TABLE.write,
+        "table_appendix_fidelity.tex": fidelity.FIDELITY_TABLE.write,
+        "table_appendix_livecodebench.tex": livecodebench.LIVECODEBENCH_TABLE.write,
+        "table_appendix_livecodebench_outcomes.tex": livecodebench.LIVECODEBENCH_OUTCOMES_TABLE.write,
+        "table_appendix_swe_bench.tex": swe_bench.SWE_BENCH_TABLE.write,
     }
     for file_name, write in outputs.items():
         write(results, path=directory / file_name)
