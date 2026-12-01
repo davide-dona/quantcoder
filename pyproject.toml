@@ -55,10 +55,11 @@ build-backend = "uv_build"
 module-root = ""
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "D"]
+select = ["E", "F", "W", "I", "N", "B", "UP", "SIM", "D"]
 # Line length is left to the formatter. F722 misreads jaxtyping shape strings as forward references.
+# N812 would forbid standard aliases such as `import torch.nn.functional as F`.
 # Modules, packages, and magic methods carry no docstrings.
-ignore = ["E501", "F722", "D100", "D104", "D105"]
+ignore = ["E501", "F722", "N812", "D100", "D104", "D105"]
 
 # Hydra config schemas and script entry points are documented by their config files.
 [tool.ruff.lint.per-file-ignores]
