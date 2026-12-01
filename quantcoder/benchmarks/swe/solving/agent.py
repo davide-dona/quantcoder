@@ -5,10 +5,7 @@ from typing import Any
 
 import yaml
 
-from quantcoder.benchmarks.swe.solving.trajectory_stats import (
-    TrajectoryStats,
-    read_trajectory_stats,
-)
+from quantcoder.benchmarks.swe.solving.trajectory_stats import finished_trajectories
 from quantcoder.config import (
     AgentConfig,
     ContextConfig,
@@ -17,9 +14,6 @@ from quantcoder.config import (
     SweBenchConfig,
 )
 from quantcoder.serving.server import base_url
-
-# The batch's output directory inside the run, with one subdirectory per task and the predictions.
-_BATCH_DIR = "batch"
 
 
 def run_batch(
@@ -32,8 +26,8 @@ def run_batch(
     served_model_name: str,
     tokenizer_id: str,
     work_dir: Path,
-) -> TrajectoryStats:
-    """Run SWE-agent on every SWE-bench task with one served variant, and read how each task went.
+) -> int:
+    """Run SWE-agent on every SWE-bench task with one served variant.
 
     A batch skips the tasks whose trajectory already has an exit status, so running it again
     in the same directory resumes an interrupted run.
@@ -49,7 +43,7 @@ def run_batch(
         work_dir: The run's directory, which receives the agent's config and the batch's output.
 
     Returns:
-        TrajectoryStats: One row per task that finished.
+        int: The number of tasks that finished, in this attempt or an earlier one.
     """
     overrides_path = work_dir / "sweagent.yaml"
     overrides_path.write_text(
@@ -76,7 +70,7 @@ def run_batch(
             "--config",
             str(overrides_path),
             "--output_dir",
-            str(work_dir / _BATCH_DIR),
+            str(batch_dir(work_dir)),
         ],
         check=True,
         env={
@@ -87,7 +81,19 @@ def run_batch(
             "SWE_AGENT_TRAJECTORY_DIR": str(checkout / "trajectories"),
         },
     )
-    return read_trajectory_stats(work_dir / _BATCH_DIR)
+    return len(finished_trajectories(batch_dir(work_dir)))
+
+
+def batch_dir(run_dir: Path) -> Path:
+    """Return the batch's output directory inside a SWE-agent run.
+
+    Args:
+        run_dir: The directory of a SWE-agent run, finished or not.
+
+    Returns:
+        Path: The directory, with one subdirectory per task and the predictions.
+    """
+    return run_dir / "batch"
 
 
 def predictions_path(run_dir: Path) -> Path:
@@ -99,7 +105,7 @@ def predictions_path(run_dir: Path) -> Path:
     Returns:
         Path: The absolute path of the batch's `preds.json`.
     """
-    return (run_dir / _BATCH_DIR / "preds.json").resolve()
+    return (batch_dir(run_dir) / "preds.json").resolve()
 
 
 def _agent_overrides(

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,8 @@ from quantcoder.model_variants import ModelVariant
 from quantcoder.tables import Table
 
 _RECORD_FILE = "run.json"
+# Records, for each table saved into a finished run, the code that computed it.
+_DERIVED_RECORD_FILE = "derived.json"
 # A run directory is written under this suffix and renamed when the run finishes.
 _PARTIAL_SUFFIX = ".partial"
 
@@ -55,12 +58,19 @@ class Stage:
             | {key: extra_identity[key] for key in self.extra_identity_columns},
         )
 
-    def collect(self, *, output_root: str, table: type[Table]) -> pd.DataFrame:
+    def collect(
+        self,
+        *,
+        output_root: str,
+        table: type[Table],
+        variant: ModelVariant | None = None,
+    ) -> pd.DataFrame:
         """Stack one table from every finished run that saved it, each row tagged with its run's identity.
 
         Args:
             output_root: The directory every stage writes under.
             table: The table read from each run.
+            variant: The only variant whose runs are read, or None to read the runs of every variant.
 
         Returns:
             pd.DataFrame: The rows of every run, with the identity columns first.
@@ -70,7 +80,7 @@ class Stage:
         )
         schema = identity_columns | table.COLUMNS
         frames = []
-        for run_dir in self._finished_run_dirs(output_root):
+        for run_dir in self._finished_run_dirs(output_root, variant=variant):
             path = run_dir / table.FILE_NAME
             if not path.exists():
                 continue
@@ -84,12 +94,15 @@ class Stage:
             return pd.DataFrame(columns=list(schema)).astype(schema)
         return pd.concat(frames, ignore_index=True)[list(schema)].astype(schema)
 
-    def _finished_run_dirs(self, output_root: str) -> list[Path]:
-        """Return the directories that hold a run record, outside any partial run."""
+    def _finished_run_dirs(
+        self, output_root: str, *, variant: ModelVariant | None
+    ) -> list[Path]:
+        """Return the directories that hold a run record, outside any partial run, of one variant or of all."""
         stage_dir = Path(output_root) / self.name
+        search_dir = stage_dir if variant is None else stage_dir / variant.name
         return sorted(
             path.parent
-            for path in stage_dir.rglob(_RECORD_FILE)
+            for path in search_dir.rglob(_RECORD_FILE)
             if not any(
                 part.endswith(_PARTIAL_SUFFIX)
                 for part in path.relative_to(stage_dir).parts
@@ -165,6 +178,29 @@ class StageRun:
         self.dir.mkdir(parents=True)
         self._write_record(self.dir, config=config, environment=environment)
         return self.dir
+
+    def save_derived(self, table: Table) -> None:
+        """Save into the finished run a table computed from its own files, replacing an earlier one.
+
+        The table is written under a temporary name and renamed, so a reader never sees half
+        of it. The code revision that computed it is recorded apart from the run's record,
+        which keeps describing the run itself.
+
+        Args:
+            table: The table, saved under its `FILE_NAME`.
+        """
+        path = self.dir / table.FILE_NAME
+        temporary_path = path.with_name(f".{path.name}.tmp")
+        table.save(temporary_path)
+        os.replace(temporary_path, path)
+        record_path = self.dir / _DERIVED_RECORD_FILE
+        records = json.loads(record_path.read_text()) if record_path.exists() else {}
+        records[table.FILE_NAME] = {
+            "computed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "git_revision": _git("rev-parse", "HEAD"),
+            "git_dirty": bool(_git("status", "--porcelain")),
+        }
+        record_path.write_text(json.dumps(records, indent=2) + "\n")
 
     def record(self) -> dict[str, Any]:
         """Read the record of the finished run.

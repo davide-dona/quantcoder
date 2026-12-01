@@ -30,6 +30,22 @@ class TrajectoryStats(ParquetTable):
     }
 
 
+def finished_trajectories(batch_dir: Path) -> list[Path]:
+    """Return the trajectory files of the tasks that finished in a `sweagent run-batch` output directory.
+
+    Args:
+        batch_dir: The batch's output directory, with one subdirectory per task.
+
+    Returns:
+        list[Path]: The `.traj` file of each task whose trajectory has an exit status, sorted.
+    """
+    return [
+        path
+        for path in sorted(batch_dir.glob("*/*.traj"))
+        if json.loads(path.read_text())["info"].get("exit_status") is not None
+    ]
+
+
 def read_trajectory_stats(batch_dir: Path) -> TrajectoryStats:
     """Read the trajectory stats of every finished task from a `sweagent run-batch` output directory.
 
@@ -41,16 +57,14 @@ def read_trajectory_stats(batch_dir: Path) -> TrajectoryStats:
     """
     with ProcessPoolExecutor() as executor:
         rows = executor.map(
-            _read_trajectory, sorted(batch_dir.glob("*/*.traj")), chunksize=8
+            _read_trajectory, finished_trajectories(batch_dir), chunksize=8
         )
-        return TrajectoryStats.from_rows([row for row in rows if row is not None])
+        return TrajectoryStats.from_rows(list(rows))
 
 
-def _read_trajectory(trajectory_path: Path) -> dict[str, Any] | None:
-    """Read one task's row of `TrajectoryStats` from its `.traj` file, or None while the task has not finished."""
+def _read_trajectory(trajectory_path: Path) -> dict[str, Any]:
+    """Read one finished task's row of `TrajectoryStats` from its `.traj` file."""
     trajectory = json.loads(trajectory_path.read_text())
-    if trajectory["info"].get("exit_status") is None:
-        return None
     log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
     return _trajectory_stats(
         trajectory,

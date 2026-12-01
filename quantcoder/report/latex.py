@@ -3,7 +3,12 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from quantcoder.report.display import METHOD_NAMES, MODEL_NAMES, sorted_variants
+from quantcoder.report.display import (
+    METHOD_NAMES,
+    MODEL_NAMES,
+    precision_of,
+    sorted_variants,
+)
 
 # A cell with no value, as for a measure relative to the baseline on the baseline's own row.
 _EMPTY = "-"
@@ -72,16 +77,27 @@ def swe_bench_table(results: pd.DataFrame) -> str:
 
 
 def workflow_table(results: pd.DataFrame) -> str:
-    """Write the table of how the agent works on SWE-bench Verified, as means per task.
+    """Write the table of how the agent works on SWE-bench Verified, as rates and means per task.
 
     Args:
         results: One row per variant, with the columns of `VariantResults`.
 
     Returns:
-        str: The LaTeX `tabular`, one row per quantization and one column group per base model.
+        str: The LaTeX `tabular`, one block of rows per base model and one column per measure.
     """
     columns = [
+        _Column(
+            "Resolved",
+            r"\%",
+            lambda row: _fixed(row["swe_resolved_rate"] * 100, digits=1),
+        ),
+        _Column(
+            "Submitted",
+            r"\%",
+            lambda row: _fixed(row["swe_submitted_rate"] * 100, digits=1),
+        ),
         _Column("Steps", "", lambda row: _fixed(row["swe_steps"], digits=1)),
+        _Column("Calls", "", lambda row: _fixed(row["swe_api_calls"], digits=1)),
         _Column(
             "Malformed",
             "",
@@ -90,8 +106,22 @@ def workflow_table(results: pd.DataFrame) -> str:
         _Column(
             "Repeated", "", lambda row: _fixed(row["swe_repeated_actions"], digits=2)
         ),
+        _Column(
+            "Input",
+            "k tok",
+            lambda row: _fixed(row["swe_input_tokens"] / 1e3, digits=0),
+        ),
+        _Column(
+            "Output",
+            "k tok",
+            lambda row: _fixed(row["swe_output_tokens"] / 1e3, digits=1),
+        ),
+        _Column("Model", "min", lambda row: _fixed(row["swe_model_s"] / 60, digits=1)),
+        _Column(
+            "Env.", "min", lambda row: _fixed(row["swe_environment_s"] / 60, digits=1)
+        ),
     ]
-    return _tabular(results, columns=columns)
+    return _long_tabular(results, columns=columns)
 
 
 def _score_table(
@@ -111,7 +141,7 @@ def _score_table(
 def _tabular(results: pd.DataFrame, *, columns: list[_Column]) -> str:
     """Lay out precision and method as rows, then the columns once under each base model."""
     variants = {
-        (row["base_model"], row["quantization_method"], _bits(row)): row
+        (row["base_model"], row["quantization_method"], precision_of(row)): row
         for _, row in sorted_variants(results).iterrows()
     }
     quantizations = list(dict.fromkeys((method, bits) for _, method, bits in variants))
@@ -167,9 +197,37 @@ def _tabular(results: pd.DataFrame, *, columns: list[_Column]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _bits(row: pd.Series) -> int | None:
-    """Return a variant's bit width, None for the baseline."""
-    return None if row["is_baseline"] else int(row["bits"])
+def _long_tabular(results: pd.DataFrame, *, columns: list[_Column]) -> str:
+    """Lay out one block of rows per base model, each with precision and method as rows, and the columns once."""
+    width = 2 + len(columns)
+    lines = [
+        r"\begin{tabular}{@{}ll" + "r" * len(columns) + "}",
+        r"\toprule",
+        " & ".join(["Precision", "Method", *(column.header for column in columns)])
+        + r" \\",
+        " & ".join(["", "", *(column.unit for column in columns)]) + r" \\",
+    ]
+    variants = sorted_variants(results)
+    for base_model, model_name in MODEL_NAMES.items():
+        rows = variants[variants["base_model"] == base_model]
+        if len(rows) == 0:
+            continue
+        lines += [
+            r"\midrule",
+            rf"\multicolumn{{{width}}}{{@{{}}l}}{{\textit{{{model_name}}}}} \\",
+        ]
+        for _, row in rows.iterrows():
+            bits = precision_of(row)
+            cells = (
+                [METHOD_NAMES[row["quantization_method"]], _EMPTY]
+                if bits is None
+                else [f"W{bits}", METHOD_NAMES[row["quantization_method"]]]
+            )
+            lines.append(
+                " & ".join(cells + [column.cell(row) for column in columns]) + r" \\"
+            )
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    return "\n".join(lines) + "\n"
 
 
 def _fixed(value: float, *, digits: int) -> str:

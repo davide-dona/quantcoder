@@ -12,6 +12,7 @@ from transformers import (
     PreTrainedModel,
 )
 
+from quantcoder.benchmarks.fidelity.metrics import FidelityMetrics
 from quantcoder.benchmarks.fidelity.sequence_comparisons import (
     SequenceComparisons,
     compare_models,
@@ -54,63 +55,67 @@ def main(config: FidelityConfig) -> None:
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     if model_variant.is_baseline:
         raise ValueError("The BF16 baseline is the reference: pick a quantized variant")
-    # Skip the variant if its comparison already finished
     run = FIDELITY.run_of(output_root=config.output_root, variant=model_variant)
-    if run.is_finished:
-        print(f"Already complete, skipping: {run.dir}")
-        return
 
-    # Download the reference and candidate weights, and the tokenizer they share
-    base = WeightSource.from_config(config.model)
-    reference_dir = download_weights(base)
-    candidate_dir = download_weights(
-        model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id)
+    # Compare the variant with BF16, unless an earlier run already did
+    if not run.is_finished:
+        # Download the reference and candidate weights, and the tokenizer they share
+        base = WeightSource.from_config(config.model)
+        reference_dir = download_weights(base)
+        candidate_dir = download_weights(
+            model_variant.weight_source(base=base, hf_repo_id=config.hf_repo.repo_id)
+        )
+        tokenizer = AutoTokenizer.from_pretrained(reference_dir)
+        # Load and encode the held-out sequences of the corpus
+        rows = heldout_rows(config.corpus).select(range(config.num_sequences))
+        input_ids = encode_rows(
+            rows,
+            tokenizer=tokenizer,
+            max_seq_length=config.max_seq_length,
+        )
+
+        with run.open(
+            config=config,
+            environment={
+                "reference_commit": reference_dir.name,
+                "candidate_commit": candidate_dir.name,
+                "gpu": torch.cuda.get_device_name(),
+            },
+        ) as work_dir:
+            # Load the reference and candidate models, each on its own GPUs
+            reference = _load(
+                weights_dir=reference_dir,
+                gpus=config.reference_gpus,
+                memory_per_gpu=config.memory_per_gpu,
+                decompress=False,
+            )
+            candidate = _load(
+                weights_dir=candidate_dir,
+                gpus=config.candidate_gpus,
+                memory_per_gpu=config.memory_per_gpu,
+                decompress=True,
+            )
+            print(
+                f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
+            )
+            # Compare the two models on every sequence, one at a time, and save the sums
+            comparisons = compare_models(
+                reference=reference,
+                candidate=candidate,
+                corpus_indices=list(rows["corpus_index"]),
+                input_ids=input_ids,
+                on_sequence=progress_printer(
+                    total=len(input_ids), every=64, noun="sequences"
+                ),
+            )
+            comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
+
+    # Compute the variant's metrics from the sums of every sequence, again on every run
+    run.save_derived(
+        FidelityMetrics.of(
+            SequenceComparisons.load(run.dir / SequenceComparisons.FILE_NAME)
+        )
     )
-    tokenizer = AutoTokenizer.from_pretrained(reference_dir)
-    # Load and encode the held-out sequences of the corpus
-    rows = heldout_rows(config.corpus).select(range(config.num_sequences))
-    input_ids = encode_rows(
-        rows,
-        tokenizer=tokenizer,
-        max_seq_length=config.max_seq_length,
-    )
-
-    with run.open(
-        config=config,
-        environment={
-            "reference_commit": reference_dir.name,
-            "candidate_commit": candidate_dir.name,
-            "gpu": torch.cuda.get_device_name(),
-        },
-    ) as work_dir:
-        # Load the reference and candidate models, each on its own GPUs
-        reference = _load(
-            weights_dir=reference_dir,
-            gpus=config.reference_gpus,
-            memory_per_gpu=config.memory_per_gpu,
-            decompress=False,
-        )
-        candidate = _load(
-            weights_dir=candidate_dir,
-            gpus=config.candidate_gpus,
-            memory_per_gpu=config.memory_per_gpu,
-            decompress=True,
-        )
-        print(
-            f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
-        )
-        # Compare the two models on every sequence, one at a time, and save the sums
-        comparisons = compare_models(
-            reference=reference,
-            candidate=candidate,
-            corpus_indices=list(rows["corpus_index"]),
-            input_ids=input_ids,
-            on_sequence=progress_printer(
-                total=len(input_ids), every=64, noun="sequences"
-            ),
-        )
-        comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
-
     print(f"Run directory: {run.dir}")
 
 

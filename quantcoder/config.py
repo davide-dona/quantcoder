@@ -78,6 +78,13 @@ class DecodingConfig:
 
 
 @dataclass
+class LiveCodeBenchRunConfig:
+    name: str = MISSING
+    num_samples: int = MISSING
+    decoding: DecodingConfig = MISSING
+
+
+@dataclass
 class LiveCodeBenchProblemsConfig:
     hf_id: str = MISSING
     revision: str = MISSING

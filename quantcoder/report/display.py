@@ -33,3 +33,15 @@ def sorted_variants(results: pd.DataFrame) -> pd.DataFrame:
         )
         .drop(columns=["_bits", "_method"])
     )
+
+
+def precision_of(row: pd.Series) -> int | None:
+    """Return a variant's bit width, None for the BF16 baseline.
+
+    Args:
+        row: One variant, with the identity columns.
+
+    Returns:
+        int | None: The bit width.
+    """
+    return None if row["is_baseline"] else int(row["bits"])

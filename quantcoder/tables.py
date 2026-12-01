@@ -130,3 +130,27 @@ class JsonRowTable(Table):
             Self: The table.
         """
         return cls.from_rows([json.loads(path.read_text())])
+
+
+class CsvTable(Table):
+    """A table saved as CSV, for reading by eye or in a spreadsheet."""
+
+    def save(self, path: Path) -> None:
+        """Write the table.
+
+        Args:
+            path: The CSV file to write.
+        """
+        self.frame.to_csv(path, index=False)
+
+    @classmethod
+    def load(cls, path: Path) -> Self:
+        """Read a table written by `save`.
+
+        Args:
+            path: The CSV file to read.
+
+        Returns:
+            Self: The table.
+        """
+        return cls(pd.read_csv(path))

@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /swe_grade_schema
+  - /swe_evaluate_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16

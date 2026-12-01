@@ -1,0 +1,13 @@
+# @package _global_
+defaults:
+  - /livecodebench_evaluate_schema
+  - /stages/_defaults
+  - /models: ???
+  - /quantization/method: bf16
+  - /quantization/precision: none
+  - /livecodebench_run: sampled
+  - /livecodebench_problems@problems: release_v6
+  - _self_
+
+num_test_processes: 16
+test_timeout_s: 6
