@@ -11,7 +11,7 @@ from quantcoder.benchmarks.livecodebench.metrics import (
 from quantcoder.benchmarks.swe.metrics import EXIT_REASONS, SweMetrics, SweTasks
 from quantcoder.config import BootstrapConfig
 from quantcoder.model_variants import ModelVariant
-from quantcoder.report.comparisons import differences_from_baseline, score_intervals
+from quantcoder.report.results.bootstrap import bootstrap_scores
 from quantcoder.runs.pipeline import (
     FIDELITY,
     LIVECODEBENCH_EVALUATE,
@@ -119,36 +119,30 @@ class VariantResults(CsvTable):
                     ),
                     prefix="lcb",
                 ),
-                score_intervals(
-                    problem_scores,
-                    value_column="pass@1",
-                    score_name="lcb_pass@1",
-                    bootstrap=bootstrap,
-                ),
-                differences_from_baseline(
-                    problem_scores,
-                    task_column="question_id",
-                    value_column="pass@1",
+                _prefixed(
+                    bootstrap_scores(
+                        problem_scores,
+                        task_column="question_id",
+                        value_column="pass@1",
+                        score_name="pass@1",
+                        bootstrap=bootstrap,
+                    ),
                     prefix="lcb",
-                    bootstrap=bootstrap,
                 ),
                 # SWE-bench: the resolved rate and the workflow, with the interval over tasks
                 _prefixed(
                     SWE_EVALUATE.collect(output_root=output_root, table=SweMetrics),
                     prefix="swe",
                 ),
-                score_intervals(
-                    swe_tasks,
-                    value_column="resolved",
-                    score_name="swe_resolved_rate",
-                    bootstrap=bootstrap,
-                ),
-                differences_from_baseline(
-                    swe_tasks,
-                    task_column="instance_id",
-                    value_column="resolved",
+                _prefixed(
+                    bootstrap_scores(
+                        swe_tasks,
+                        task_column="instance_id",
+                        value_column="resolved",
+                        score_name="resolved_rate",
+                        bootstrap=bootstrap,
+                    ),
                     prefix="swe",
-                    bootstrap=bootstrap,
                 ),
             ]
         )
@@ -165,6 +159,13 @@ class VariantResults(CsvTable):
         """Merge frames of one row per variant, keyed by `variant`, into one row per variant.
 
         The variants listed are those of the frames that also hold every identity column.
+
+        Args:
+            measures: Frames of one row per variant, each with `variant` and its own measures.
+
+        Returns:
+            pd.DataFrame: The identity columns, then every frame's measures in order, null
+                where a frame has no row for the variant.
         """
         identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
         results = pd.concat(
@@ -190,6 +191,13 @@ def _fidelity(metrics: pd.DataFrame) -> pd.DataFrame:
 
     Every quantized variant of a base model reads the same text under the same reference,
     so the first one's reference perplexity is the baseline's.
+
+    Args:
+        metrics: The fidelity metrics of every quantized variant.
+
+    Returns:
+        pd.DataFrame: The rows of `metrics` without `reference_perplexity`, then one row per
+            baseline with only its identity and `perplexity`.
     """
     identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
     reference_perplexity = metrics.groupby("base_model")["reference_perplexity"].first()
@@ -206,14 +214,30 @@ def _fidelity(metrics: pd.DataFrame) -> pd.DataFrame:
 
 
 def _relative_to_baseline(results: pd.DataFrame, *, column: str) -> pd.Series:
-    """Return each quantized variant's value of `column` over its base model's BF16 value, null on the baselines' rows."""
+    """Return each quantized variant's value of `column` over its base model's BF16 value.
+
+    Args:
+        results: One row per variant, with the identity columns and `column`.
+        column: The measure compared.
+
+    Returns:
+        pd.Series: The ratio on each row of `results`, null on the baselines' rows.
+    """
     baseline_values = results[results["is_baseline"]].set_index("base_model")[column]
     ratios = results[column] / results["base_model"].map(baseline_values)
     return ratios.where(~results["is_baseline"])
 
 
 def _prefixed(metrics: pd.DataFrame, *, prefix: str) -> pd.DataFrame:
-    """Name every metric column of a benchmark with the benchmark's prefix, such as `lcb_pass@1`."""
+    """Name every metric column of a benchmark with the benchmark's prefix, such as `lcb_pass@1`.
+
+    Args:
+        metrics: One row per variant of one benchmark, with any identity columns.
+        prefix: The benchmark's prefix, such as `lcb`.
+
+    Returns:
+        pd.DataFrame: The same frame, with every column but the identity columns renamed.
+    """
     return metrics.rename(
         columns={
             column: f"{prefix}_{column}"

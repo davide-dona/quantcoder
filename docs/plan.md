@@ -10,15 +10,15 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 ## Configuration
 
-- Every stage has its own Hydra config, so each run shows every parameter it used. Every value lives in the YAML configs; the schemas only type them.
-- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, SWE-bench dataset, and the Hugging Face repo. A stage composes the groups it needs.
+- Every stage has its own Hydra config, so each run shows every parameter it used.
+- Each concept is one config group, defined once: base model (Qwen id and pinned commit), method with its settings, bit width and group size, calibration corpus, and the Hugging Face repo. A stage composes the groups it needs.
 - A variant's name is built from its parts (model, method, bit width, group size), as in `qwen3.5-9b-gptq-w4-g128`. The same name is its branch in the Hugging Face repo, so every stage rebuilds it the same way.
 
 ## Phase 1: Models
 
 - Qwen3.5 at 4B, 9B and 27B.
 - The BF16 baselines are the official Qwen checkpoints, pinned to one commit.
-- Thinking is off on both benchmarks. The vLLM server sets it as a default of the chat template for every request.
+- Thinking is off on both benchmarks. vLLM applies it to every request as a default of the chat template.
 
 ## Phase 2: Quantization
 
@@ -47,16 +47,16 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 - vLLM starts one OpenAI-compatible server per variant on the A100 64GB. The benchmark runners only talk to that server, so serving and benchmarking stay separate.
 - 27B in BF16 is about 54 GB of weights, which leaves too little room for long contexts on one GPU. It runs with tensor parallelism on 2 GPUs. Any other variant whose weights and context do not fit runs the same way.
 - Fixed for every variant: the vLLM version, a maximum context length of 65,536 tokens, the seed, and vLLM's tool-call parser for Qwen3.5 (`qwen3_coder`).
-- Sampling is set by each client per request. The sampled LiveCodeBench runs use the settings Qwen recommends for non-thinking mode (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
+- Sampling is set by each client per request. The sampled LiveCodeBench runs use Qwen's non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
 
 ## Phase 5: Benchmarks
 
 ### LiveCodeBench
 
-- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`, keeping only problems with a contest date from 2025-02-01 to 2025-05-01 (131 problems). This is the window Qwen labels "LiveCodeBench v6 (25.02-25.05)" on its Qwen3 2507 model cards; the Qwen3.5 model cards, blog and Qwen3.5-Omni report name only "LiveCodeBench v6" with no dates, so we assume they kept it. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
+- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
 - Each problem is a single turn with no tools, so the runs give code and token counts but no tool calls.
 - pass@k: 10 samples per problem, reporting pass@1 and pass@5 with the unbiased estimator.
-- Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, so the window in practice covers 2025-02-01 to 2025-04-06, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
+- Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
 ### SWE-bench with SWE-agent
 
@@ -69,7 +69,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 The benchmark tools already write everything we need. We only write the parsers that read their outputs into one table per benchmark:
 
-- LiveCodeBench: the answers and their test results.
+- LiveCodeBench: the generations and their judgments.
 - SWE-agent: the trajectory file of each task, with every step, tool call and observation.
 - SWE-bench: the evaluation report of each task.
 - vLLM: the token counts and latency of each request, which a small middleware loaded into the server appends to a file.
