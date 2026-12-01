@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,6 @@ from typing import Any
 import pandas as pd
 from omegaconf import DictConfig, OmegaConf
 
-from quantcoder.json_files import read_json, write_json
 from quantcoder.model_variants import ModelVariant
 from quantcoder.tables import Table
 
@@ -74,7 +74,7 @@ class Stage:
             path = run_dir / table.FILE_NAME
             if not path.exists():
                 continue
-            identity = read_json(run_dir / _RECORD_FILE)["identity"]
+            identity = json.loads((run_dir / _RECORD_FILE).read_text())["identity"]
             frames.append(
                 table.load(path).frame.assign(
                     **{column: identity[column] for column in identity_columns}
@@ -172,7 +172,7 @@ class StageRun:
         Returns:
             dict[str, Any]: The record, with `identity`, `environment` and `git_revision` among its keys.
         """
-        return read_json(self.dir / _RECORD_FILE)
+        return json.loads((self.dir / _RECORD_FILE).read_text())
 
     def _work_dir(self) -> Path:
         """Return the directory the run is written in until it finishes."""
@@ -183,18 +183,16 @@ class StageRun:
     ) -> None:
         """Save what produced the run: its config, command line, code revision and environment."""
         (run_dir / "config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
-        write_json(
-            run_dir / _RECORD_FILE,
-            {
-                "stage": self.stage_name,
-                "identity": self.identity,
-                "environment": environment,
-                "command": sys.argv,
-                "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
-                "git_revision": _git("rev-parse", "HEAD"),
-                "git_dirty": bool(_git("status", "--porcelain")),
-            },
-        )
+        record = {
+            "stage": self.stage_name,
+            "identity": self.identity,
+            "environment": environment,
+            "command": sys.argv,
+            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "git_revision": _git("rev-parse", "HEAD"),
+            "git_dirty": bool(_git("status", "--porcelain")),
+        }
+        (run_dir / _RECORD_FILE).write_text(json.dumps(record, indent=2) + "\n")
 
 
 def _git(*arguments: str) -> str | None:

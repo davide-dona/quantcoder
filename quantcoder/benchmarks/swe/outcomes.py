@@ -1,6 +1,6 @@
+import json
 from pathlib import Path
 
-from quantcoder.json_files import read_json
 from quantcoder.tables import ParquetTable
 
 # The run report's id lists, in the order a task is looked up: a task is in exactly one.
@@ -33,7 +33,7 @@ def read_outcomes(path: Path) -> Outcomes:
     Returns:
         Outcomes: One row per task of the dataset.
     """
-    report = read_json(path)
+    report = json.loads(path.read_text())
     rows = [
         {
             "instance_id": instance_id,

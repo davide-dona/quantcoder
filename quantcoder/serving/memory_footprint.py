@@ -1,7 +1,7 @@
+import json
 from pathlib import Path
 from typing import Any, Self
 
-from quantcoder.json_files import read_json
 from quantcoder.tables import JsonRowTable
 
 _BYTES_PER_GIB = 1024**3
@@ -37,7 +37,9 @@ class MemoryFootprint(JsonRowTable):
         """
         cache_gib = (
             _full_context_cache_bytes(
-                architecture=read_json(weights_dir / "config.json")["text_config"],
+                architecture=json.loads((weights_dir / "config.json").read_text())[
+                    "text_config"
+                ],
                 max_model_len=max_model_len,
             )
             / _BYTES_PER_GIB

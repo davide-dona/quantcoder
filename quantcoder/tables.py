@@ -5,8 +5,6 @@ from typing import Any, ClassVar, Self
 
 import pandas as pd
 
-from quantcoder.json_files import read_json
-
 
 class Table(ABC):
     """A saved table whose columns and dtypes are declared once, in `COLUMNS`."""
@@ -131,4 +129,4 @@ class JsonRowTable(Table):
         Returns:
             Self: The table.
         """
-        return cls.from_rows([read_json(path)])
+        return cls.from_rows([json.loads(path.read_text())])

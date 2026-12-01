@@ -1,16 +1,21 @@
 from dataclasses import dataclass
+from pathlib import Path
 
 import hydra
 import torch
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
-from transformers import AutoTokenizer
+from transformers import (
+    AutoModelForImageTextToText,
+    AutoTokenizer,
+    CompressedTensorsConfig,
+    PreTrainedModel,
+)
 
 from quantcoder.benchmarks.fidelity.sequence_comparisons import (
     SequenceComparisons,
     compare_models,
 )
-from quantcoder.checkpoints import load_dense_checkpoint
 from quantcoder.config import (
     CorpusConfig,
     HfRepoConfig,
@@ -79,15 +84,17 @@ def main(config: FidelityConfig) -> None:
         },
     ) as work_dir:
         # Load the reference and candidate models, each on its own GPUs
-        reference = load_dense_checkpoint(
-            reference_dir,
+        reference = _load(
+            weights_dir=reference_dir,
             gpus=config.reference_gpus,
             memory_per_gpu=config.memory_per_gpu,
+            decompress=False,
         )
-        candidate = load_dense_checkpoint(
-            candidate_dir,
+        candidate = _load(
+            weights_dir=candidate_dir,
             gpus=config.candidate_gpus,
             memory_per_gpu=config.memory_per_gpu,
+            decompress=True,
         )
         print(
             f"Comparing {model_variant.name} with BF16 on {len(input_ids)} held-out sequences"
@@ -105,6 +112,36 @@ def main(config: FidelityConfig) -> None:
         comparisons.save(work_dir / SequenceComparisons.FILE_NAME)
 
     print(f"Run directory: {run.dir}")
+
+
+def _load(
+    *, weights_dir: Path, gpus: list[int], memory_per_gpu: str, decompress: bool
+) -> PreTrainedModel:
+    """Load a model in BF16 spread over the given GPUs only.
+
+    Args:
+        weights_dir: The checkpoint, either the official BF16 one or a quantized one in the
+            compressed-tensors format.
+        gpus: The indices of the GPUs the model is spread over.
+        memory_per_gpu: The most memory the weights take on each GPU, such as `60GiB`.
+        decompress: Whether to turn the quantized weights back into dense BF16 ones, so the
+            model runs the same BF16 kernels as the reference.
+
+    Returns:
+        PreTrainedModel: The model, in evaluation mode.
+    """
+    model = AutoModelForImageTextToText.from_pretrained(
+        weights_dir,
+        dtype=torch.bfloat16,
+        device_map="auto",
+        max_memory=dict.fromkeys(gpus, memory_per_gpu),
+        **(
+            {"quantization_config": CompressedTensorsConfig(run_compressed=False)}
+            if decompress
+            else {}
+        ),
+    )
+    return model.eval()
 
 
 if __name__ == "__main__":

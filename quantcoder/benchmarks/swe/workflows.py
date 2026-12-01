@@ -1,3 +1,4 @@
+import json
 import re
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor
@@ -5,7 +6,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from quantcoder.json_files import read_json
 from quantcoder.serving.request_log import prompt_key
 from quantcoder.tables import ParquetTable
 
@@ -48,7 +48,7 @@ def read_workflows(trajectories_dir: Path) -> Workflows:
 
 def _read_task(trajectory_path: Path) -> dict[str, Any] | None:
     """Read one task's row of `Workflows` from its `.traj` file, or None while the task has not finished."""
-    trajectory = read_json(trajectory_path)
+    trajectory = json.loads(trajectory_path.read_text())
     if trajectory["info"].get("exit_status") is None:
         return None
     log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
