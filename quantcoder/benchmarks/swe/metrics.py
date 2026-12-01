@@ -1,3 +1,4 @@
+import re
 from typing import Self
 
 from quantcoder.benchmarks.swe.grading.resolutions import Resolutions
@@ -17,6 +18,17 @@ _WORKFLOW_COLUMNS = {
     "environment_s": "Float64",
     "model_s": "Float64",
 }
+# Why the agent stopped on a task: it called `submit`, it hit the per-task call limit or the
+# context window, its responses failed too many times in a row on a format, blocked-command or
+# bash-syntax error, or an error stopped it.
+EXIT_REASONS = (
+    "submit",
+    "call_limit",
+    "context_limit",
+    "format_errors",
+    "error",
+    "other",
+)
 
 
 class SweTasks(ParquetTable):
@@ -71,12 +83,13 @@ class SweTasks(ParquetTable):
 
 
 class SweMetrics(JsonRowTable):
-    """The metrics of one variant on SWE-bench: the resolved and submitted rates and the mean of each workflow measure per task."""
+    """The metrics of one variant on SWE-bench: the resolved and submitted rates, the share of each exit reason and the mean of each workflow measure per task."""
 
     FILE_NAME = "metrics.json"
     COLUMNS = {
         "resolved_rate": "float64",
         "submitted_rate": "float64",  # tasks the agent left a non-empty patch on
+        **{f"share_exit_{reason}": "float64" for reason in EXIT_REASONS},
         **dict.fromkeys(_WORKFLOW_COLUMNS, "float64"),
     }
 
@@ -89,15 +102,20 @@ class SweMetrics(JsonRowTable):
 
         Returns:
             Self: The resolved and submitted rates over all tasks, a task with no finished
-                trajectory counting as not submitted, and each workflow mean over the tasks
-                that have the measure.
+                trajectory counting as not submitted, and the share of each exit reason and
+                each workflow mean over the tasks that have the measure.
         """
         frame = tasks.frame
+        exit_reasons = frame["exit_status"].dropna().map(_exit_reason)
         return cls.from_rows(
             [
                 {
                     "resolved_rate": frame["resolved"].mean(),
                     "submitted_rate": frame["submitted"].fillna(False).mean(),
+                    **{
+                        f"share_exit_{reason}": (exit_reasons == reason).mean()
+                        for reason in EXIT_REASONS
+                    },
                     **{
                         column: frame[column].astype("float64").mean()
                         for column in _WORKFLOW_COLUMNS
@@ -105,3 +123,39 @@ class SweMetrics(JsonRowTable):
                 }
             ]
         )
+
+
+def _exit_reason(exit_status: str) -> str:
+    """Return which of `EXIT_REASONS` a SWE-agent exit status records.
+
+    When an error stops the agent, SWE-agent submits the patch left in the container, if any,
+    and records the error's status as `submitted (<status>)`. The reason is the error either way.
+
+    Args:
+        exit_status: The exit status of one task's trajectory, such as `submitted` or `exit_cost`.
+
+    Returns:
+        str: The reason.
+    """
+    if match := re.fullmatch(r"submitted \((.+)\)", exit_status):
+        exit_status = match.group(1)
+    match exit_status:
+        case "submitted":
+            return "submit"
+        # The per-task call limit raises a cost-limit error, and cost limits are otherwise off
+        case "exit_cost":
+            return "call_limit"
+        case "exit_context":
+            return "context_limit"
+        case "exit_format":
+            return "format_errors"
+        case (
+            "exit_api"
+            | "exit_environment_error"
+            | "exit_error"
+            | "exit_command_timeout"
+            | "exit_total_execution_time"
+        ):
+            return "error"
+        case _:
+            return "other"
