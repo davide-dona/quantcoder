@@ -156,13 +156,13 @@ def _compare_chunk(
     """
     import torch
     import torch.nn.functional as F
-    
+
     reference_log_probs = torch.log_softmax(reference_logits.float(), dim=-1)
     candidate_log_probs = torch.log_softmax(
         candidate_logits.to(reference_logits.device).float(), dim=-1
     )
     return torch.stack(
-        [ 
+        [
             -reference_log_probs.gather(1, targets).sum(),
             -candidate_log_probs.gather(1, targets).sum(),
             F.kl_div(
