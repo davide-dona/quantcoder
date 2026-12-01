@@ -17,13 +17,13 @@ _WORKFLOW_COLUMNS = [
 
 
 def summarize(
-    *, outcomes: pd.DataFrame, workflows: pd.DataFrame, requests: pd.DataFrame
+    *, resolutions: pd.DataFrame, trajectory_stats: pd.DataFrame, requests: pd.DataFrame
 ) -> pd.DataFrame:
     """Summarize the SWE-bench runs, one row per variant.
 
     Args:
-        outcomes: The harness outcomes of every variant, with the variant's identity columns.
-        workflows: The agent workflows of every variant, with the variant's identity columns.
+        resolutions: The harness's resolutions of every variant, with the variant's identity columns.
+        trajectory_stats: The agent's trajectory stats of every variant, with the variant's identity columns.
         requests: The request logs of every server, with the variant's identity columns. Each
             request is tied to its task through `prompt_key`, so requests of other clients match no task.
 
@@ -34,7 +34,7 @@ def summarize(
     """
     identity_columns = list(ModelVariant.IDENTITY_COLUMNS)
     resolved_rate = (
-        outcomes.assign(resolved=outcomes["resolved"].astype(float))
+        resolutions.assign(resolved=resolutions["resolved"].astype(float))
         .groupby(identity_columns, dropna=False)["resolved"]
         .mean()
         .rename("swe_resolved_rate")
@@ -49,7 +49,9 @@ def summarize(
         )
         .reset_index()
     )
-    tasks = workflows.merge(per_task_requests, on=["variant", "prompt_key"], how="left")
+    tasks = trajectory_stats.merge(
+        per_task_requests, on=["variant", "prompt_key"], how="left"
+    )
     workflow_means = (
         tasks.groupby(identity_columns, dropna=False)[_WORKFLOW_COLUMNS]
         .mean()

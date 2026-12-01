@@ -5,8 +5,8 @@ import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
-from quantcoder.benchmarks.swe.solving.batch import run_batch
-from quantcoder.benchmarks.swe.solving.workflows import Workflows
+from quantcoder.benchmarks.swe.solving.agent import run_batch
+from quantcoder.benchmarks.swe.solving.trajectory_stats import TrajectoryStats
 from quantcoder.config import (
     AgentConfig,
     ContextConfig,
@@ -59,7 +59,7 @@ def main(config: SweSolveConfig) -> None:
             f"Running SWE-agent with {model_variant.name} on {config.swe_bench.hf_id}"
         )
         # Run SWE-agent on every task against the variant's server, resuming a partial batch
-        workflows = run_batch(
+        trajectory_stats = run_batch(
             agent=config.agent,
             swe_bench=config.swe_bench,
             decoding=config.decoding,
@@ -69,13 +69,13 @@ def main(config: SweSolveConfig) -> None:
             tokenizer_id=config.model.hf_id,
             work_dir=work_dir,
         )
-        # Keep the run partial until every task finished, then save the workflows
-        num_finished = len(workflows.frame)
+        # Keep the run partial until every task finished, then save the trajectory stats
+        num_finished = len(trajectory_stats.frame)
         if num_finished < config.num_tasks:
             raise RuntimeError(
                 f"{num_finished} of {config.num_tasks} tasks finished; run again to resume"
             )
-        workflows.save(work_dir / Workflows.FILE_NAME)
+        trajectory_stats.save(work_dir / TrajectoryStats.FILE_NAME)
 
     print(f"Run directory: {run.dir}")
 

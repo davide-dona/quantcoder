@@ -6,8 +6,8 @@ from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
 from quantcoder.benchmarks.swe.grading.harness import grade_patches
-from quantcoder.benchmarks.swe.grading.outcomes import Outcomes
-from quantcoder.benchmarks.swe.solving.batch import predictions_path
+from quantcoder.benchmarks.swe.grading.resolutions import Resolutions
+from quantcoder.benchmarks.swe.solving.agent import predictions_path
 from quantcoder.config import (
     ModelConfig,
     QuantizationConfig,
@@ -47,8 +47,8 @@ def main(config: SweGradeConfig) -> None:
         config=config, environment={"swebench_version": version("swebench")}
     ) as work_dir:
         print(f"Grading the patches of {model_variant.name}")
-        # Run the SWE-bench harness on the patches, and save the outcome of every task
-        outcomes = grade_patches(
+        # Run the SWE-bench harness on the patches, and save the status of every task
+        resolutions = grade_patches(
             swe_bench=config.swe_bench,
             predictions_path=predictions_path(solve_run.dir),
             max_workers=config.max_workers,
@@ -56,7 +56,7 @@ def main(config: SweGradeConfig) -> None:
             run_id=model_variant.name,
             work_dir=work_dir,
         )
-        outcomes.save(work_dir / Outcomes.FILE_NAME)
+        resolutions.save(work_dir / Resolutions.FILE_NAME)
 
     print(f"Run directory: {run.dir}")
 

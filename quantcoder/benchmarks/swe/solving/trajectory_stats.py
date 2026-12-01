@@ -10,10 +10,10 @@ from quantcoder.serving.request_log import prompt_key
 from quantcoder.tables import ParquetTable
 
 
-class Workflows(ParquetTable):
-    """One row per SWE-bench task an agent ran, with how its workflow went."""
+class TrajectoryStats(ParquetTable):
+    """One row per SWE-bench task an agent ran, with counts and times taken from its trajectory."""
 
-    FILE_NAME = "workflows.parquet"
+    FILE_NAME = "trajectory_stats.parquet"
     COLUMNS = {
         "instance_id": "string",
         "prompt_key": "string",  # ties the task to its requests in the server's request log
@@ -30,39 +30,39 @@ class Workflows(ParquetTable):
     }
 
 
-def read_workflows(trajectories_dir: Path) -> Workflows:
-    """Read the workflow of every finished task from a `sweagent run-batch` output directory.
+def read_trajectory_stats(batch_dir: Path) -> TrajectoryStats:
+    """Read the trajectory stats of every finished task from a `sweagent run-batch` output directory.
 
     Args:
-        trajectories_dir: The batch's output directory, with one subdirectory per task.
+        batch_dir: The batch's output directory, with one subdirectory per task.
 
     Returns:
-        Workflows: One row per task whose trajectory has an exit status.
+        TrajectoryStats: One row per task whose trajectory has an exit status.
     """
     with ProcessPoolExecutor() as executor:
         rows = executor.map(
-            _read_task, sorted(trajectories_dir.glob("*/*.traj")), chunksize=8
+            _read_trajectory, sorted(batch_dir.glob("*/*.traj")), chunksize=8
         )
-        return Workflows.from_rows([row for row in rows if row is not None])
+        return TrajectoryStats.from_rows([row for row in rows if row is not None])
 
 
-def _read_task(trajectory_path: Path) -> dict[str, Any] | None:
-    """Read one task's row of `Workflows` from its `.traj` file, or None while the task has not finished."""
+def _read_trajectory(trajectory_path: Path) -> dict[str, Any] | None:
+    """Read one task's row of `TrajectoryStats` from its `.traj` file, or None while the task has not finished."""
     trajectory = json.loads(trajectory_path.read_text())
     if trajectory["info"].get("exit_status") is None:
         return None
     log_path = trajectory_path.with_name(f"{trajectory_path.stem}.info.log")
-    return _workflow_row(
+    return _trajectory_stats(
         trajectory,
         instance_id=trajectory_path.stem,
         info_log=log_path.read_text(),
     )
 
 
-def _workflow_row(
+def _trajectory_stats(
     trajectory: dict[str, Any], *, instance_id: str, info_log: str
 ) -> dict[str, Any]:
-    """Reduce one task's trajectory to a row of `Workflows`.
+    """Reduce one task's trajectory to a row of `TrajectoryStats`.
 
     SWE-agent appends a step to the trajectory each time a model response cannot be parsed
     into one valid tool call, before asking the model again, and leaves its action empty.
@@ -99,13 +99,13 @@ def _workflow_row(
         ),
         "api_calls": info["model_stats"]["api_calls"],
         "wall_clock_s": (
-            _first_time(reversed(lines)) - _first_time(lines)
+            _first_log_time(reversed(lines)) - _first_log_time(lines)
         ).total_seconds(),
         "environment_s": environment_s,
     }
 
 
-def _first_time(lines: Iterable[str]) -> datetime:
+def _first_log_time(lines: Iterable[str]) -> datetime:
     """Return the time on the first line that starts with one, in Python logging's default `asctime` format, which SWE-agent's log uses."""
     for line in lines:
         if match := re.match(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) ", line):

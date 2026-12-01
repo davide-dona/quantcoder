@@ -2,7 +2,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from quantcoder.benchmarks.swe.grading.outcomes import Outcomes, read_outcomes
+from quantcoder.benchmarks.swe.grading.resolutions import Resolutions, read_resolutions
 from quantcoder.config import SweBenchConfig
 
 
@@ -14,8 +14,8 @@ def grade_patches(
     timeout_s: int,
     run_id: str,
     work_dir: Path,
-) -> Outcomes:
-    """Run the SWE-bench harness on an agent's patches and read the outcome of every task.
+) -> Resolutions:
+    """Run the SWE-bench harness on an agent's patches and read the status of every task.
 
     Args:
         swe_bench: The dataset the patches were written for.
@@ -26,7 +26,7 @@ def grade_patches(
         work_dir: The run's directory, under which the harness writes its logs and report.
 
     Returns:
-        Outcomes: One row per task of the dataset.
+        Resolutions: One row per task of the dataset.
     """
     subprocess.run(
         [
@@ -49,4 +49,4 @@ def grade_patches(
         check=True,
         cwd=work_dir,
     )
-    return read_outcomes(work_dir / "logs" / "evaluation" / run_id / "results.json")
+    return read_resolutions(work_dir / "logs" / "evaluation" / run_id / "results.json")

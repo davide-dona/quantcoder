@@ -5,7 +5,10 @@ from typing import Any
 
 import yaml
 
-from quantcoder.benchmarks.swe.solving.workflows import Workflows, read_workflows
+from quantcoder.benchmarks.swe.solving.trajectory_stats import (
+    TrajectoryStats,
+    read_trajectory_stats,
+)
 from quantcoder.config import (
     AgentConfig,
     ContextConfig,
@@ -16,7 +19,7 @@ from quantcoder.config import (
 from quantcoder.serving.server import base_url
 
 # The batch's output directory inside the run, with one subdirectory per task and the predictions.
-_TRAJECTORIES_DIR = "trajectories"
+_BATCH_DIR = "batch"
 
 
 def run_batch(
@@ -29,7 +32,7 @@ def run_batch(
     served_model_name: str,
     tokenizer_id: str,
     work_dir: Path,
-) -> Workflows:
+) -> TrajectoryStats:
     """Run SWE-agent on every SWE-bench task with one served variant, and read how each task went.
 
     A batch skips the tasks whose trajectory already has an exit status, so running it again
@@ -43,10 +46,10 @@ def run_batch(
         context: The server's context length, which bounds each prompt with the output.
         served_model_name: The model name the vLLM server serves, which is the variant's name.
         tokenizer_id: The Hub id of the model's tokenizer.
-        work_dir: The run's directory, which receives the agent's config and trajectories.
+        work_dir: The run's directory, which receives the agent's config and the batch's output.
 
     Returns:
-        Workflows: One row per task that finished.
+        TrajectoryStats: One row per task that finished.
     """
     overrides_path = work_dir / "sweagent.yaml"
     overrides_path.write_text(
@@ -73,7 +76,7 @@ def run_batch(
             "--config",
             str(overrides_path),
             "--output_dir",
-            str(work_dir / _TRAJECTORIES_DIR),
+            str(work_dir / _BATCH_DIR),
         ],
         check=True,
         env={
@@ -84,7 +87,7 @@ def run_batch(
             "SWE_AGENT_TRAJECTORY_DIR": str(checkout / "trajectories"),
         },
     )
-    return read_workflows(work_dir / _TRAJECTORIES_DIR)
+    return read_trajectory_stats(work_dir / _BATCH_DIR)
 
 
 def predictions_path(run_dir: Path) -> Path:
@@ -96,7 +99,7 @@ def predictions_path(run_dir: Path) -> Path:
     Returns:
         Path: The absolute path of the batch's `preds.json`.
     """
-    return (run_dir / _TRAJECTORIES_DIR / "preds.json").resolve()
+    return (run_dir / _BATCH_DIR / "preds.json").resolve()
 
 
 def _agent_overrides(
