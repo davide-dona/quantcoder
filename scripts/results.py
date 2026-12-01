@@ -9,8 +9,8 @@ from quantcoder.benchmarks.fidelity.sequence_comparisons import SequenceComparis
 from quantcoder.benchmarks.livecodebench import summary as livecodebench_summary
 from quantcoder.benchmarks.livecodebench.answers import Answers
 from quantcoder.benchmarks.swe import summary as swe_summary
-from quantcoder.benchmarks.swe.outcomes import Outcomes
-from quantcoder.benchmarks.swe.workflows import Workflows
+from quantcoder.benchmarks.swe.grading.outcomes import Outcomes
+from quantcoder.benchmarks.swe.solving.workflows import Workflows
 from quantcoder.config import BootstrapConfig, check_complete
 from quantcoder.results.baseline import differences_to_baseline, flips_against_baseline
 from quantcoder.results.variant_results import VariantResults, variant_results
@@ -18,8 +18,8 @@ from quantcoder.runs.pipeline import (
     FIDELITY,
     LIVECODEBENCH,
     SERVE,
-    SWE_AGENT,
-    SWE_HARNESS,
+    SWE_GRADE,
+    SWE_SOLVE,
     results_dir,
 )
 from quantcoder.serving.memory_footprint import MemoryFootprint
@@ -46,7 +46,7 @@ def main(config: ResultsConfig) -> None:
     sampled = answers[answers["run_kind"] == config.sampled_run_kind]
     greedy = answers[answers["run_kind"] == config.greedy_run_kind]
     # Collect the SWE-bench outcomes, which both the summary and the comparisons to BF16 read
-    outcomes = SWE_HARNESS.collect(output_root=output_root, table=Outcomes)
+    outcomes = SWE_GRADE.collect(output_root=output_root, table=Outcomes)
     significance_level = 1 - config.bootstrap.confidence
 
     # Summarize each benchmark per variant, compare each quantized variant with its BF16, and gather one row per variant
@@ -79,7 +79,7 @@ def main(config: ResultsConfig) -> None:
             # SWE-bench: the resolved rate and the workflow, with tokens and model time from the request logs
             swe_summary.summarize(
                 outcomes=outcomes,
-                workflows=SWE_AGENT.collect(output_root=output_root, table=Workflows),
+                workflows=SWE_SOLVE.collect(output_root=output_root, table=Workflows),
                 requests=SERVE.collect(output_root=output_root, table=RequestLog),
             ),
             differences_to_baseline(

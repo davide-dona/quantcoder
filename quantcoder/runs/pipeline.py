@@ -8,8 +8,8 @@ SERVE = Stage(name="serve", timestamped=True)
 LIVECODEBENCH = Stage(
     name="livecodebench", extra_identity_columns={"run_kind": "string"}
 )
-SWE_AGENT = Stage(name="swe_agent")
-SWE_HARNESS = Stage(name="swe_harness")
+SWE_SOLVE = Stage(name="swe_solve")
+SWE_GRADE = Stage(name="swe_grade")
 FIDELITY = Stage(name="fidelity")
 
 

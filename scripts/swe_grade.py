@@ -5,9 +5,9 @@ import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
-from quantcoder.benchmarks.swe.agent import predictions_path
-from quantcoder.benchmarks.swe.harness import evaluate_patches
-from quantcoder.benchmarks.swe.outcomes import Outcomes
+from quantcoder.benchmarks.swe.grading.harness import grade_patches
+from quantcoder.benchmarks.swe.grading.outcomes import Outcomes
+from quantcoder.benchmarks.swe.solving.batch import predictions_path
 from quantcoder.config import (
     ModelConfig,
     QuantizationConfig,
@@ -15,11 +15,11 @@ from quantcoder.config import (
     check_complete,
 )
 from quantcoder.model_variants import ModelVariant
-from quantcoder.runs.pipeline import SWE_AGENT, SWE_HARNESS
+from quantcoder.runs.pipeline import SWE_GRADE, SWE_SOLVE
 
 
 @dataclass
-class SweHarnessConfig:
+class SweGradeConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     swe_bench: SweBenchConfig = MISSING
@@ -28,19 +28,17 @@ class SweHarnessConfig:
     output_root: str = MISSING
 
 
-ConfigStore.instance().store(name="swe_harness_schema", node=SweHarnessConfig)
+ConfigStore.instance().store(name="swe_grade_schema", node=SweGradeConfig)
 
 
-@hydra.main(
-    version_base=None, config_path="../configs", config_name="stages/swe_harness"
-)
-def main(config: SweHarnessConfig) -> None:
+@hydra.main(version_base=None, config_path="../configs", config_name="stages/swe_grade")
+def main(config: SweGradeConfig) -> None:
     check_complete(config)
     # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
-    # Find the agent run whose patches are evaluated, and skip the variant if they already are
-    agent_run = SWE_AGENT.run_of(output_root=config.output_root, variant=model_variant)
-    run = SWE_HARNESS.run_of(output_root=config.output_root, variant=model_variant)
+    # Find the solve run whose patches are graded, and skip the variant if they already are
+    solve_run = SWE_SOLVE.run_of(output_root=config.output_root, variant=model_variant)
+    run = SWE_GRADE.run_of(output_root=config.output_root, variant=model_variant)
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return
@@ -48,11 +46,11 @@ def main(config: SweHarnessConfig) -> None:
     with run.open(
         config=config, environment={"swebench_version": version("swebench")}
     ) as work_dir:
-        print(f"Evaluating the patches of {model_variant.name}")
+        print(f"Grading the patches of {model_variant.name}")
         # Run the SWE-bench harness on the patches, and save the outcome of every task
-        outcomes = evaluate_patches(
+        outcomes = grade_patches(
             swe_bench=config.swe_bench,
-            predictions_path=predictions_path(agent_run.dir),
+            predictions_path=predictions_path(solve_run.dir),
             max_workers=config.max_workers,
             timeout_s=config.timeout_s,
             run_id=model_variant.name,

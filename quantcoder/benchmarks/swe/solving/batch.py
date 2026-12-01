@@ -5,7 +5,7 @@ from typing import Any
 
 import yaml
 
-from quantcoder.benchmarks.swe.workflows import Workflows, read_workflows
+from quantcoder.benchmarks.swe.solving.workflows import Workflows, read_workflows
 from quantcoder.config import (
     AgentConfig,
     ContextConfig,

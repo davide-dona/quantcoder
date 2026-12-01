@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /swe_harness_schema
+  - /swe_grade_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16

@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /swe_agent_schema
+  - /swe_solve_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16

@@ -5,8 +5,8 @@ import hydra
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING
 
-from quantcoder.benchmarks.swe.agent import run_batch
-from quantcoder.benchmarks.swe.workflows import Workflows
+from quantcoder.benchmarks.swe.solving.batch import run_batch
+from quantcoder.benchmarks.swe.solving.workflows import Workflows
 from quantcoder.config import (
     AgentConfig,
     ContextConfig,
@@ -18,11 +18,11 @@ from quantcoder.config import (
     check_complete,
 )
 from quantcoder.model_variants import ModelVariant
-from quantcoder.runs.pipeline import SWE_AGENT
+from quantcoder.runs.pipeline import SWE_SOLVE
 
 
 @dataclass
-class SweAgentConfig:
+class SweSolveConfig:
     model: ModelConfig = MISSING
     quantization: QuantizationConfig = MISSING
     decoding: DecodingConfig = MISSING
@@ -34,16 +34,16 @@ class SweAgentConfig:
     output_root: str = MISSING
 
 
-ConfigStore.instance().store(name="swe_agent_schema", node=SweAgentConfig)
+ConfigStore.instance().store(name="swe_solve_schema", node=SweSolveConfig)
 
 
-@hydra.main(version_base=None, config_path="../configs", config_name="stages/swe_agent")
-def main(config: SweAgentConfig) -> None:
+@hydra.main(version_base=None, config_path="../configs", config_name="stages/swe_solve")
+def main(config: SweSolveConfig) -> None:
     check_complete(config)
     # Build the model variant from the config
     model_variant = ModelVariant.from_config(config.model, config.quantization)
     # Skip the variant if its batch already finished
-    run = SWE_AGENT.run_of(output_root=config.output_root, variant=model_variant)
+    run = SWE_SOLVE.run_of(output_root=config.output_root, variant=model_variant)
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return

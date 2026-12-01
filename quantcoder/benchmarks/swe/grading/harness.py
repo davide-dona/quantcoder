@@ -2,11 +2,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-from quantcoder.benchmarks.swe.outcomes import Outcomes, read_outcomes
+from quantcoder.benchmarks.swe.grading.outcomes import Outcomes, read_outcomes
 from quantcoder.config import SweBenchConfig
 
 
-def evaluate_patches(
+def grade_patches(
     *,
     swe_bench: SweBenchConfig,
     predictions_path: Path,
@@ -20,9 +20,9 @@ def evaluate_patches(
     Args:
         swe_bench: The dataset the patches were written for.
         predictions_path: The `preds.json` of the agent's batch, as an absolute path.
-        max_workers: The number of tasks evaluated at once.
+        max_workers: The number of tasks graded at once.
         timeout_s: The time limit of each task's tests, in seconds.
-        run_id: The name of the evaluation, which names its report.
+        run_id: The name of the grading run, which names its report.
         work_dir: The run's directory, under which the harness writes its logs and report.
 
     Returns:
