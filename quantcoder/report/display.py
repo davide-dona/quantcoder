@@ -45,3 +45,23 @@ def precision_of(row: pd.Series) -> int | None:
         int | None: The bit width.
     """
     return None if row["is_baseline"] else int(row["bits"])
+
+
+# Short names of the outcomes of a LiveCodeBench answer and of why the SWE agent stopped.
+FAILURE_TYPE_NAMES = {
+    "passed": "Pass",
+    "no_code": "No code",
+    "syntax_error": "Syntax",
+    "wrong_answer": "Wrong",
+    "runtime_error": "Runtime",
+    "time_limit": "Timeout",
+    "runner_error": "Runner",
+}
+EXIT_REASON_NAMES = {
+    "submit": "Submit",
+    "call_limit": "Call limit",
+    "context_limit": "Context",
+    "format_errors": "Format",
+    "error": "Error",
+    "other": "Other",
+}

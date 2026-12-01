@@ -3,18 +3,15 @@ from typing import Self
 import pandas as pd
 
 from quantcoder.benchmarks.fidelity.metrics import FidelityMetrics
-from quantcoder.benchmarks.livecodebench.answers import FAILURE_TYPES, Answers
+from quantcoder.benchmarks.livecodebench.answers import FAILURE_TYPES
 from quantcoder.benchmarks.livecodebench.metrics import (
     LiveCodeBenchMetrics,
     ProblemScores,
 )
-from quantcoder.benchmarks.swe.metrics import SweMetrics, SweTasks
+from quantcoder.benchmarks.swe.metrics import EXIT_REASONS, SweMetrics, SweTasks
 from quantcoder.config import BootstrapConfig
 from quantcoder.model_variants import ModelVariant
-from quantcoder.report.comparisons import (
-    differences_to_baseline,
-    flips_against_baseline,
-)
+from quantcoder.report.comparisons import differences_from_baseline, score_intervals
 from quantcoder.runs.pipeline import (
     FIDELITY,
     LIVECODEBENCH_EVALUATE,
@@ -28,8 +25,9 @@ from quantcoder.tables import CsvTable
 class VariantResults(CsvTable):
     """Every measure of every variant, one row per variant.
 
-    Shares are fractions. A measure against the BF16 baseline is null on the baseline's own
-    row, and a measure of a benchmark the variant has no run of is null.
+    Shares are fractions, and intervals have the coverage of the report's bootstrap. A measure
+    against the BF16 baseline is null on the baseline's own row, and a measure of a benchmark
+    the variant has no run of is null.
     """
 
     FILE_NAME = "variant_results.csv"
@@ -42,36 +40,35 @@ class VariantResults(CsvTable):
             "full_context_request_gib": "float64",
             # Fidelity to BF16 on the held-out code text, per prediction
             "perplexity": "float64",
+            "perplexity_ratio": "float64",  # perplexity over the baseline's
             "kl_divergence": "float64",
             "top1_agreement": "float64",
             # LiveCodeBench, sampled runs
             "lcb_pass@1": "float64",
+            "lcb_pass@1_low": "float64",  # bootstrap interval over problems
+            "lcb_pass@1_high": "float64",
+            "lcb_recovery": "float64",  # pass@1 over the baseline's
+            "lcb_difference": "float64",  # mean per-task difference to the baseline
+            "lcb_difference_low": "float64",  # paired bootstrap interval over problems
+            "lcb_difference_high": "float64",
+            "lcb_differs": "boolean",  # paired bootstrap interval of the difference excludes zero
             "lcb_pass@5": "float64",
-            "lcb_delta": "float64",  # pass@1 minus the baseline's, with its bootstrap interval
-            "lcb_delta_low": "float64",
-            "lcb_delta_high": "float64",
             "lcb_output_tokens": "float64",
             "lcb_output_chars": "float64",
             **{
                 f"lcb_share_{failure_type}": "float64" for failure_type in FAILURE_TYPES
             },
-            # LiveCodeBench, greedy runs
-            "lcb_flips_down": "Int64",
-            "lcb_flips_up": "Int64",
-            "lcb_flip_rate": "float64",
-            "lcb_mcnemar_p": "float64",
-            "lcb_flips_significant": "boolean",
             # SWE-bench Verified, means per task
             "swe_resolved_rate": "float64",
+            "swe_resolved_rate_low": "float64",  # bootstrap interval over tasks
+            "swe_resolved_rate_high": "float64",
+            "swe_recovery": "float64",  # resolved rate over the baseline's
+            "swe_difference": "float64",  # mean per-task difference to the baseline
+            "swe_difference_low": "float64",  # paired bootstrap interval over tasks
+            "swe_difference_high": "float64",
+            "swe_differs": "boolean",  # paired bootstrap interval of the difference excludes zero
             "swe_submitted_rate": "float64",
-            "swe_delta": "float64",  # resolved rate minus the baseline's, with its bootstrap interval
-            "swe_delta_low": "float64",
-            "swe_delta_high": "float64",
-            "swe_flips_down": "Int64",
-            "swe_flips_up": "Int64",
-            "swe_flip_rate": "float64",
-            "swe_mcnemar_p": "float64",
-            "swe_flips_significant": "boolean",
+            **{f"swe_share_exit_{reason}": "float64" for reason in EXIT_REASONS},
             "swe_steps": "float64",
             "swe_malformed_tool_calls": "float64",
             "swe_repeated_actions": "float64",
@@ -86,35 +83,27 @@ class VariantResults(CsvTable):
 
     @classmethod
     def collect(
-        cls,
-        *,
-        output_root: str,
-        sampled_run_kind: str,
-        greedy_run_kind: str,
-        bootstrap: BootstrapConfig,
+        cls, *, output_root: str, sampled_run_kind: str, bootstrap: BootstrapConfig
     ) -> Self:
         """Gather the metrics every variant's runs saved, and compare each quantized variant with its BF16.
 
         Args:
             output_root: The directory every stage writes under.
-            sampled_run_kind: The LiveCodeBench runs that give pass@k and its difference to BF16.
-            greedy_run_kind: The LiveCodeBench runs that give the flips.
-            bootstrap: The resamples of the intervals. Flips are significant at one minus its
-                coverage.
+            sampled_run_kind: The LiveCodeBench runs that give pass@k.
+            bootstrap: The resamples of the intervals and of the paired comparisons.
 
         Returns:
             Self: One row per variant.
         """
-        significance_level = 1 - bootstrap.confidence
         lcb_metrics = LIVECODEBENCH_EVALUATE.collect(
             output_root=output_root, table=LiveCodeBenchMetrics
         )
         problem_scores = LIVECODEBENCH_EVALUATE.collect(
             output_root=output_root, table=ProblemScores
         )
-        answers = LIVECODEBENCH_EVALUATE.collect(output_root=output_root, table=Answers)
+        problem_scores = problem_scores[problem_scores["run_kind"] == sampled_run_kind]
         swe_tasks = SWE_EVALUATE.collect(output_root=output_root, table=SweTasks)
-        return cls._merged(
+        results = cls._merged(
             [
                 # A variant served more than once has one footprint per server, and they agree.
                 SERVE.collect(
@@ -123,51 +112,56 @@ class VariantResults(CsvTable):
                 _fidelity(
                     FIDELITY.collect(output_root=output_root, table=FidelityMetrics)
                 ),
-                # LiveCodeBench: pass@k from the sampled runs, flips from the greedy ones
+                # LiveCodeBench: pass@k from the sampled runs, with its interval over problems
                 _prefixed(
                     lcb_metrics[lcb_metrics["run_kind"] == sampled_run_kind].drop(
                         columns="run_kind"
                     ),
                     prefix="lcb",
                 ),
-                differences_to_baseline(
-                    problem_scores[problem_scores["run_kind"] == sampled_run_kind],
+                score_intervals(
+                    problem_scores,
+                    value_column="pass@1",
+                    score_name="lcb_pass@1",
+                    bootstrap=bootstrap,
+                ),
+                differences_from_baseline(
+                    problem_scores,
                     task_column="question_id",
                     value_column="pass@1",
                     prefix="lcb",
                     bootstrap=bootstrap,
                 ),
-                flips_against_baseline(
-                    answers[answers["run_kind"] == greedy_run_kind],
-                    task_column="question_id",
-                    passed_column="passed",
-                    prefix="lcb",
-                    significance_level=significance_level,
-                ),
-                # SWE-bench: the resolved rate and the workflow, then the comparisons per task
+                # SWE-bench: the resolved rate and the workflow, with the interval over tasks
                 _prefixed(
                     SWE_EVALUATE.collect(output_root=output_root, table=SweMetrics),
                     prefix="swe",
                 ),
-                differences_to_baseline(
+                score_intervals(
+                    swe_tasks,
+                    value_column="resolved",
+                    score_name="swe_resolved_rate",
+                    bootstrap=bootstrap,
+                ),
+                differences_from_baseline(
                     swe_tasks,
                     task_column="instance_id",
                     value_column="resolved",
                     prefix="swe",
                     bootstrap=bootstrap,
                 ),
-                flips_against_baseline(
-                    swe_tasks,
-                    task_column="instance_id",
-                    passed_column="resolved",
-                    prefix="swe",
-                    significance_level=significance_level,
-                ),
             ]
         )
+        return cls(
+            results.assign(
+                perplexity_ratio=_relative_to_baseline(results, column="perplexity"),
+                lcb_recovery=_relative_to_baseline(results, column="lcb_pass@1"),
+                swe_recovery=_relative_to_baseline(results, column="swe_resolved_rate"),
+            )
+        )
 
-    @classmethod
-    def _merged(cls, measures: list[pd.DataFrame]) -> Self:
+    @staticmethod
+    def _merged(measures: list[pd.DataFrame]) -> pd.DataFrame:
         """Merge frames of one row per variant, keyed by `variant`, into one row per variant.
 
         The variants listed are those of the frames that also hold every identity column.
@@ -188,7 +182,7 @@ class VariantResults(CsvTable):
             results = results.merge(
                 frame[["variant", *measure_columns]], on="variant", how="left"
             )
-        return cls(results)
+        return results
 
 
 def _fidelity(metrics: pd.DataFrame) -> pd.DataFrame:
@@ -209,6 +203,13 @@ def _fidelity(metrics: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(
         [metrics.drop(columns="reference_perplexity"), baselines], ignore_index=True
     )
+
+
+def _relative_to_baseline(results: pd.DataFrame, *, column: str) -> pd.Series:
+    """Return each quantized variant's value of `column` over its base model's BF16 value, null on the baselines' rows."""
+    baseline_values = results[results["is_baseline"]].set_index("base_model")[column]
+    ratios = results[column] / results["base_model"].map(baseline_values)
+    return ratios.where(~results["is_baseline"])
 
 
 def _prefixed(metrics: pd.DataFrame, *, prefix: str) -> pd.DataFrame:

@@ -3,141 +3,108 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from quantcoder.model_variants import BASELINE_METHOD
-from quantcoder.report.display import METHOD_NAMES, MODEL_NAMES, QUANTIZED_METHODS
-
-# One color per base model, in the order of `MODEL_NAMES`.
-_MODEL_COLORS = ["#257de0", "#f47230", "#00b894"]
-# Each quantization method, in display order, keeps one marker and one dash pattern.
-_QUANTIZED_STYLES = [("o", "-"), ("s", (0, (3, 1.5))), ("^", ":")]
-_BASELINE_MARKER = "*"
-_SECONDARY_COLOR = "#666666"
+from quantcoder.report.display import MODEL_NAMES, QUANTIZED_METHODS
+from quantcoder.report.figure_style import (
+    BASELINE_MARKER,
+    ERRORBAR_STYLE,
+    METHOD_LINESTYLES,
+    METHOD_MARKER_SCALES,
+    MODEL_COLORS,
+    STYLE,
+    TEXT_WIDTH_IN,
+    grouped_handles,
+    method_handles,
+    method_marker_style,
+    model_handles,
+    style_axis,
+)
 
 
 def plot_scores_against_memory(results: pd.DataFrame, *, path: Path) -> None:
-    """Draw each benchmark score and the held-out perplexity against the memory a variant needs.
+    """Draw each benchmark score, with its interval, against the memory a variant needs.
 
-    One panel per measure. Each base model has one color and, per quantization method, one
+    One panel per benchmark. Each base model has one color and, per quantization method, one
     line from its fewest bits to its BF16 baseline.
 
     Args:
         results: One row per variant, with the columns of `VariantResults`.
         path: The `.pdf` file written.
     """
-    # Each panel: the results column, the factor it is displayed in, the y label and the title.
+    # Each panel: the score column, whose interval columns end in `_low` and `_high`, the y label and the title.
     panels = [
-        ("lcb_pass@1", 100, "pass@1 (%)", "LiveCodeBench"),
-        ("swe_resolved_rate", 100, "Resolved (%)", "SWE-bench Verified"),
-        ("perplexity", 1, "Perplexity", "Held-out code"),
+        ("lcb_pass@1", "pass@1 (%)", "LiveCodeBench"),
+        ("swe_resolved_rate", "Resolved (%)", "SWE-bench Verified"),
     ]
-    with plt.rc_context(_STYLE):
-        # NeurIPS sets its text 5.5 in wide.
+    with plt.rc_context(STYLE):
         figure, axes = plt.subplots(
-            1, len(panels), figsize=(5.5, 2.0), layout="constrained"
+            1, len(panels), figsize=(TEXT_WIDTH_IN, 2.1), layout="constrained"
         )
-        for axis, (column, factor, label, title) in zip(axes, panels, strict=True):
-            for base_model, color in zip(MODEL_NAMES, _MODEL_COLORS, strict=True):
+        for axis, (column, label, title) in zip(axes, panels, strict=True):
+            for base_model in MODEL_NAMES:
                 _draw_model(
                     axis,
                     rows=results[results["base_model"] == base_model],
                     column=column,
-                    factor=factor,
-                    color=color,
+                    color=MODEL_COLORS[base_model],
                 )
             axis.set_title(title)
             axis.set_ylabel(label)
             _set_memory_axis(axis, memory_gib=results["full_context_request_gib"])
-            _recede(axis)
+            style_axis(axis)
         figure.supxlabel("Memory (GiB)")
-        figure.legend(
-            handles=_legend_handles(),
-            loc="outside upper center",
-            ncol=len(MODEL_NAMES) + len(QUANTIZED_METHODS) + 1,
-            frameon=False,
-            handlelength=1.6,
-            columnspacing=1.4,
+        handles = grouped_handles(
+            model_handles(), method_handles(with_lines=True, with_baseline=True)
         )
+        figure.legend(handles=handles, loc="outside upper center", ncol=len(handles))
         figure.savefig(path)
         plt.close(figure)
 
 
-def _draw_model(
-    axis: plt.Axes, *, rows: pd.DataFrame, column: str, factor: float, color: str
-) -> None:
-    """Draw one base model: a line per quantization method that ends at the baseline, then the baseline on top."""
+def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) -> None:
+    """Draw one base model: a line per quantization method that ends at the baseline, the intervals, then the baseline on top."""
     baseline = rows[rows["is_baseline"]]
-    for method, (marker, linestyle) in zip(
-        QUANTIZED_METHODS, _QUANTIZED_STYLES, strict=False
-    ):
+    memory = rows["full_context_request_gib"]
+    axis.errorbar(
+        memory,
+        rows[column] * 100,
+        yerr=[
+            (rows[column] - rows[f"{column}_low"]) * 100,
+            (rows[f"{column}_high"] - rows[column]) * 100,
+        ],
+        fmt="none",
+        ecolor=color,
+        zorder=1,
+        **ERRORBAR_STYLE,
+    )
+    for method in QUANTIZED_METHODS:
         variants = rows[rows["quantization_method"] == method].sort_values(
             "full_context_request_gib"
         )
         line = pd.concat([variants, baseline])
         axis.plot(
             line["full_context_request_gib"],
-            line[column] * factor,
+            line[column] * 100,
             color=color,
-            linewidth=1.0,
-            linestyle=linestyle,
+            linewidth=1.1,
+            linestyle=METHOD_LINESTYLES[method],
             zorder=2,
         )
         axis.scatter(
             variants["full_context_request_gib"],
-            variants[column] * factor,
-            color=color,
-            marker=marker,
-            s=14,
-            edgecolors="white",
-            linewidths=0.6,
+            variants[column] * 100,
+            s=14 * METHOD_MARKER_SCALES[method],
             zorder=3,
+            **method_marker_style(method, color=color),
         )
     axis.scatter(
         baseline["full_context_request_gib"],
-        baseline[column] * factor,
+        baseline[column] * 100,
         color=color,
-        marker=_BASELINE_MARKER,
-        s=48,
-        edgecolors="white",
-        linewidths=0.6,
+        marker=BASELINE_MARKER,
+        s=55,
+        linewidths=0.0,
         zorder=4,
     )
-
-
-def _legend_handles() -> list[plt.Artist]:
-    """Return the legend entries: one color per base model, then one marker per method and the baseline's."""
-    handles = [
-        plt.Line2D([], [], color=color, linewidth=1.0, label=name)
-        for name, color in zip(MODEL_NAMES.values(), _MODEL_COLORS, strict=True)
-    ]
-    handles += [
-        plt.Line2D(
-            [],
-            [],
-            color=_SECONDARY_COLOR,
-            linewidth=1.0,
-            linestyle=linestyle,
-            marker=marker,
-            markersize=3.5,
-            markeredgecolor="white",
-            markeredgewidth=0.6,
-            label=METHOD_NAMES[method],
-        )
-        for method, (marker, linestyle) in zip(
-            QUANTIZED_METHODS, _QUANTIZED_STYLES, strict=False
-        )
-    ]
-    handles.append(
-        plt.Line2D(
-            [],
-            [],
-            color=_SECONDARY_COLOR,
-            marker=_BASELINE_MARKER,
-            markersize=7,
-            linestyle="none",
-            label=METHOD_NAMES[BASELINE_METHOD],
-        )
-    )
-    return handles
 
 
 def _set_memory_axis(axis: plt.Axes, *, memory_gib: pd.Series) -> None:
@@ -148,39 +115,3 @@ def _set_memory_axis(axis: plt.Axes, *, memory_gib: pd.Series) -> None:
     axis.set_xlim(low, high)
     axis.set_xticks(ticks, labels=[str(tick) for tick in ticks])
     axis.minorticks_off()
-
-
-def _recede(axis: plt.Axes) -> None:
-    """Make the grid and frame recede behind the data."""
-    axis.grid(axis="y", color="#e4e3df", linewidth=0.6)
-    axis.set_axisbelow(True)
-    for side in ("top", "right"):
-        axis.spines[side].set_visible(False)
-    for side in ("left", "bottom"):
-        axis.spines[side].set_color("#b5b4ae")
-        axis.spines[side].set_linewidth(0.6)
-
-
-# The paper sets 10 pt Times, and figure text sits a little below its 9 pt captions. STIX
-# ships with matplotlib and matches Times.
-_FONT_SIZE = 8
-_TEXT_COLOR = "#191919"
-_STYLE = {
-    "font.family": "STIXGeneral",
-    "mathtext.fontset": "stix",
-    "pdf.fonttype": 42,
-    "font.size": _FONT_SIZE,
-    "axes.titlesize": _FONT_SIZE,
-    "axes.labelsize": _FONT_SIZE,
-    "figure.labelsize": _FONT_SIZE,
-    "legend.fontsize": _FONT_SIZE,
-    "xtick.labelsize": _FONT_SIZE - 1,
-    "ytick.labelsize": _FONT_SIZE - 1,
-    "text.color": _TEXT_COLOR,
-    "axes.labelcolor": _TEXT_COLOR,
-    "axes.titlecolor": _TEXT_COLOR,
-    "xtick.color": _SECONDARY_COLOR,
-    "ytick.color": _SECONDARY_COLOR,
-    "xtick.major.size": 2.5,
-    "ytick.major.size": 2.5,
-}

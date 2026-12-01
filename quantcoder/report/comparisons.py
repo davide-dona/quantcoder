@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
@@ -7,7 +8,53 @@ from scipy import stats
 from quantcoder.config import BootstrapConfig
 
 
-def differences_to_baseline(
+@dataclass(frozen=True, slots=True)
+class _Interval:
+    """The bounds of a confidence interval."""
+
+    low: float
+    high: float
+
+
+def score_intervals(
+    per_task: pd.DataFrame,
+    *,
+    value_column: str,
+    score_name: str,
+    bootstrap: BootstrapConfig,
+) -> pd.DataFrame:
+    """Return a bootstrap interval of each variant's mean score over tasks.
+
+    Each variant's resamples start from the same seed, so its interval depends only on its own data.
+
+    Args:
+        per_task: One row per variant and task, with `variant` and `value_column`.
+        value_column: The per-task score averaged, such as `pass@1`, or whether the task was solved.
+        score_name: The name of the score in the returned columns, such as `lcb_pass@1`.
+        bootstrap: The number of resamples, the interval's coverage and the seed.
+
+    Returns:
+        pd.DataFrame: One row per variant with `variant` and the interval's bounds
+            `<score_name>_low` and `<score_name>_high`.
+    """
+    rows = []
+    for variant, frame in per_task.groupby("variant"):
+        interval = _mean_interval(
+            frame[value_column].to_numpy(dtype=float), bootstrap=bootstrap
+        )
+        rows.append(
+            {
+                "variant": variant,
+                f"{score_name}_low": interval.low,
+                f"{score_name}_high": interval.high,
+            }
+        )
+    return pd.DataFrame(
+        rows, columns=["variant", f"{score_name}_low", f"{score_name}_high"]
+    )
+
+
+def differences_from_baseline(
     per_task: pd.DataFrame,
     *,
     task_column: str,
@@ -15,10 +62,10 @@ def differences_to_baseline(
     prefix: str,
     bootstrap: BootstrapConfig,
 ) -> pd.DataFrame:
-    """Return each quantized variant's mean per-task difference to its base model's BF16, with a bootstrap interval.
+    """Return each quantized variant's mean per-task difference to its base model's BF16, with a paired bootstrap interval.
 
-    Tasks are resampled as units, so the pairing between the two models is kept. Each
-    variant's resamples start from the same seed, so its interval depends only on its own data.
+    The per-task differences are resampled with tasks as units, so the pairing between the two
+    models is kept. A variant differs when the interval of its mean difference excludes zero.
 
     Args:
         per_task: One row per variant and task, with the variant's identity columns, `task_column`
@@ -29,122 +76,55 @@ def differences_to_baseline(
         bootstrap: The number of resamples, the interval's coverage and the seed.
 
     Returns:
-        pd.DataFrame: One row per quantized variant with `variant`, `<prefix>_delta` and the
-            interval's bounds `<prefix>_delta_low` and `<prefix>_delta_high`, over the tasks both
-            the variant and its baseline were scored on.
+        pd.DataFrame: One row per quantized variant with `variant`, the mean difference
+            `<prefix>_difference`, its interval's bounds `<prefix>_difference_low` and
+            `<prefix>_difference_high`, and `<prefix>_differs`, over the tasks both the variant
+            and its baseline were scored on.
     """
     rows = []
     for variant, variant_values, baseline_values in _paired_with_baseline(
         per_task, task_column=task_column, value_column=value_column
     ):
         differences = variant_values.astype(float) - baseline_values.astype(float)
-        interval = stats.bootstrap(
-            (differences,),
-            np.mean,
-            n_resamples=bootstrap.num_resamples,
-            confidence_level=bootstrap.confidence,
-            method="percentile",
-            rng=np.random.default_rng(bootstrap.seed),
-        ).confidence_interval
+        interval = _mean_interval(differences, bootstrap=bootstrap)
         rows.append(
             {
                 "variant": variant,
-                f"{prefix}_delta": differences.mean(),
-                f"{prefix}_delta_low": interval.low,
-                f"{prefix}_delta_high": interval.high,
+                f"{prefix}_difference": float(differences.mean()),
+                f"{prefix}_difference_low": interval.low,
+                f"{prefix}_difference_high": interval.high,
+                f"{prefix}_differs": bool(interval.low > 0 or interval.high < 0),
             }
         )
     return pd.DataFrame(
         rows,
         columns=[
             "variant",
-            f"{prefix}_delta",
-            f"{prefix}_delta_low",
-            f"{prefix}_delta_high",
+            f"{prefix}_difference",
+            f"{prefix}_difference_low",
+            f"{prefix}_difference_high",
+            f"{prefix}_differs",
         ],
     )
 
 
-def flips_against_baseline(
-    per_task: pd.DataFrame,
-    *,
-    task_column: str,
-    passed_column: str,
-    prefix: str,
-    significance_level: float,
-) -> pd.DataFrame:
-    """Count, for each quantized variant, the tasks whose verdict differs from its base model's BF16 run.
+def _mean_interval(values: np.ndarray, *, bootstrap: BootstrapConfig) -> _Interval:
+    """Return the percentile bootstrap interval of the mean of `values`.
 
-    Args:
-        per_task: One row per variant and task, with the variant's identity columns, `task_column`
-            and `passed_column`.
-        task_column: The column that names the task.
-        passed_column: The column that says whether the task was solved.
-        prefix: The benchmark's prefix of the returned columns, such as `lcb`.
-        significance_level: The McNemar p-value under which the flips are significant.
-
-    Returns:
-        pd.DataFrame: One row per quantized variant with `variant`, over the tasks both were
-            scored on: the flips from correct to incorrect (`<prefix>_flips_down`) and back
-            (`<prefix>_flips_up`), their share of the tasks, the exact McNemar p-value, and
-            whether it is significant.
+    When every value is the same, which leaves scipy nothing to resample, the interval is that
+    value at both ends.
     """
-    rows = []
-    for variant, variant_passed, baseline_passed in _paired_with_baseline(
-        per_task, task_column=task_column, value_column=passed_column
-    ):
-        variant_passed = variant_passed.astype(bool)
-        baseline_passed = baseline_passed.astype(bool)
-        flips_down = int((baseline_passed & ~variant_passed).sum())
-        flips_up = int((~baseline_passed & variant_passed).sum())
-        p_value = mcnemar_exact(
-            reference_passed=baseline_passed, candidate_passed=variant_passed
-        )
-        rows.append(
-            {
-                "variant": variant,
-                f"{prefix}_flips_down": flips_down,
-                f"{prefix}_flips_up": flips_up,
-                f"{prefix}_flip_rate": (flips_down + flips_up) / len(baseline_passed),
-                f"{prefix}_mcnemar_p": p_value,
-                f"{prefix}_flips_significant": p_value < significance_level,
-            }
-        )
-    return pd.DataFrame(
-        rows,
-        columns=[
-            "variant",
-            f"{prefix}_flips_down",
-            f"{prefix}_flips_up",
-            f"{prefix}_flip_rate",
-            f"{prefix}_mcnemar_p",
-            f"{prefix}_flips_significant",
-        ],
-    )
-
-
-def mcnemar_exact(
-    *, reference_passed: np.ndarray, candidate_passed: np.ndarray
-) -> float:
-    """Return the two-sided exact McNemar p-value for two models scored on the same tasks.
-
-    Only tasks that one model passes and the other fails carry information. Under the null
-    hypothesis each such task is equally likely to favor either model.
-
-    Args:
-        reference_passed: Whether the reference model passed each task.
-        candidate_passed: Whether the candidate model passed each task, in the same order.
-
-    Returns:
-        float: The p-value.
-    """
-    only_reference = int((reference_passed & ~candidate_passed).sum())
-    only_candidate = int((~reference_passed & candidate_passed).sum())
-    if only_reference + only_candidate == 0:
-        return 1.0
-    return float(
-        stats.binomtest(only_reference, only_reference + only_candidate, 0.5).pvalue
-    )
+    if np.all(values == values[0]):
+        return _Interval(low=float(values[0]), high=float(values[0]))
+    interval = stats.bootstrap(
+        (values,),
+        np.mean,
+        n_resamples=bootstrap.num_resamples,
+        confidence_level=bootstrap.confidence,
+        method="percentile",
+        rng=np.random.default_rng(bootstrap.seed),
+    ).confidence_interval
+    return _Interval(low=float(interval.low), high=float(interval.high))
 
 
 def _paired_with_baseline(
