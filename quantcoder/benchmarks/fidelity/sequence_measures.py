@@ -25,8 +25,8 @@ class SequenceMeasures(tables.ParquetTable):
         "variant_nll": "float64",
         # KL(baseline || variant) between the two next-token distributions, in nats
         "kl_divergence": "float64",
-        # predictions where both models rank the same token first
-        "num_top1_agreements": "int64",
+        # token flips: predictions where the two models rank a different token first
+        "num_token_flips": "int64",
     }
 
 
@@ -42,7 +42,7 @@ def compare_sequences(
 
     The KL divergence is computed over the whole vocabulary. The two models may sit on
     different devices. Returns the sums of each sequence, which can be summarized later
-    to get the average KL divergence and top-1 agreement per prediction.
+    to get the average KL divergence and token flip rate per prediction.
 
     Args:
         baseline: The BF16 model.
@@ -97,7 +97,7 @@ def _compare_sequence(
     variant_logits = _next_token_logits(model=variant, input_ids=input_ids)
     targets = torch.tensor(input_ids[1:], device=baseline_logits.device).unsqueeze(1)
 
-    # Sum the NLLs, KL divergence and top-1 agreements over the sequence in chunks of 256 positions
+    # Sum the NLLs, KL divergence and token flips over the sequence in chunks of 256 positions
     sums = sum(
         _compare_chunk(
             baseline_logits=baseline_chunk,
@@ -111,13 +111,13 @@ def _compare_sequence(
             strict=True,
         )
     )
-    baseline_nll, variant_nll, kl_divergence, num_top1_agreements = sums.tolist()
+    baseline_nll, variant_nll, kl_divergence, num_token_flips = sums.tolist()
     return {
         "num_predictions": len(input_ids) - 1,
         "baseline_nll": baseline_nll,
         "variant_nll": variant_nll,
         "kl_divergence": kl_divergence,
-        "num_top1_agreements": int(num_top1_agreements),
+        "num_token_flips": int(num_token_flips),
     }
 
 
@@ -155,7 +155,7 @@ def _compare_chunk(
 
     Returns:
         Float64[Tensor, "4"]: The baseline NLL, variant NLL, KL(baseline || variant)
-            in nats and the number of top-1 agreements, on the baseline's device.
+            in nats and the number of token flips, on the baseline's device.
     """
     import torch
     import torch.nn.functional as F
@@ -174,6 +174,6 @@ def _compare_chunk(
                 reduction="sum",
                 log_target=True,
             ),
-            (baseline_log_probs.argmax(dim=1) == variant_log_probs.argmax(dim=1)).sum(),
+            (baseline_log_probs.argmax(dim=1) != variant_log_probs.argmax(dim=1)).sum(),
         ]
     ).double()

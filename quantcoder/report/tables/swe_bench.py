@@ -2,10 +2,17 @@ from quantcoder.benchmarks.swe_bench import task_measures
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
-# SWE-bench Verified scores and why the agent stopped.
+# SWE-bench Verified scores, the tasks whose verdict flips from BF16's, and why the agent stopped.
 SWE_BENCH_TABLE = layout.TableLayout(
     columns=[
         layout.Column.percent("Resolved", "resolved_rate", with_interval=True),
+        layout.ColumnGroup(
+            header="Flips (\\%)",
+            columns=[
+                layout.Column.percent("To fail", "flip_to_fail_rate"),
+                layout.Column.percent("To pass", "flip_to_pass_rate"),
+            ],
+        ),
         layout.Column.percent("Submitted", "submitted_rate"),
         layout.ColumnGroup(
             header="Exit (\\%)",

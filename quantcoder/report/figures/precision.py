@@ -74,7 +74,7 @@ def plot_scores(
 
 
 def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
-    """Draw the KL divergence and top-1 agreement to BF16 on the held-out text against precision, one panel per base model and metric.
+    """Draw the KL divergence and token flip rate to BF16 on the held-out text against precision, one panel per base model and metric.
 
     Args:
         fidelity: Every variant's fidelity metrics.
@@ -91,8 +91,8 @@ def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
             ),
             _Metric(
                 frame=fidelity,
-                column="top1_agreement",
-                label="Top-1 agreement (%)",
+                column="token_flip_rate",
+                label="Token flip rate (%)",
                 factor=100,
             ),
         ],

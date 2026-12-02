@@ -59,24 +59,28 @@ def livecodebench(
     *,
     output_root: str,
     sampled_run_kind: str,
+    greedy_run_kind: str,
     bootstrap: config_schemas.BootstrapConfig,
 ) -> pd.DataFrame:
-    """Return each variant's LiveCodeBench metrics on the sampled runs, as means over problems.
+    """Return each variant's LiveCodeBench metrics: means over problems on the sampled runs, and flips on the greedy runs.
 
     Args:
         output_root: The directory every stage writes under.
         sampled_run_kind: The LiveCodeBench runs that give pass@k.
+        greedy_run_kind: The LiveCodeBench runs of one response per problem that give the flips.
         bootstrap: The resamples of the intervals and of the paired comparisons.
 
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the mean pass@k,
-            completion tokens, output characters and share of each outcome, and the interval
-            and difference to BF16 of pass@1.
+            completion tokens, output characters and share of each outcome, the interval
+            and difference to BF16 of pass@1, and the share of problems that flip from BF16's
+            greedy verdict in each direction. A variant with only one kind of run has nulls
+            for the other's metrics.
     """
     problems = pipeline.LIVECODEBENCH_GRADE.collect(
         output_root=output_root, table=problem_measures.ProblemMeasures
     )
-    return summaries.summarize(
+    sampled = summaries.summarize(
         problems[problems["run_kind"] == sampled_run_kind],
         unit_column="question_id",
         metrics=[
@@ -95,6 +99,19 @@ def livecodebench(
         ],
         bootstrap=bootstrap,
     )
+    # With one response per problem, pass@1 is the problem's pass or fail verdict
+    greedy = summaries.summarize(
+        problems[problems["run_kind"] == greedy_run_kind],
+        unit_column="question_id",
+        metrics=[summaries.Flips("pass@1")],
+        bootstrap=bootstrap,
+    )
+    return sampled.merge(
+        greedy,
+        on=list(model_variants.ModelVariant.IDENTITY_COLUMNS),
+        how="outer",
+        validate="one_to_one",
+    )
 
 
 def swe_bench(
@@ -109,8 +126,9 @@ def swe_bench(
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the resolved and
             submitted rates over all tasks, the share of each exit reason and the mean of
-            each trajectory and request measure over the tasks with a finished trajectory, and the interval
-            and difference to BF16 of the resolved rate.
+            each trajectory and request measure over the tasks with a finished trajectory, the
+            interval and difference to BF16 of the resolved rate, and the share of tasks that
+            flip from BF16's verdict in each direction.
     """
     tasks = pipeline.SWE_BENCH_GRADE.collect(
         output_root=output_root, table=task_measures.TaskMeasures
@@ -120,6 +138,7 @@ def swe_bench(
         unit_column="instance_id",
         metrics=[
             summaries.Mean(column="resolved", name="resolved_rate", compared=True),
+            summaries.Flips("resolved"),
             summaries.Mean(column="submitted", name="submitted_rate"),
             summaries.Shares(
                 column="exit_reason", categories=task_measures.EXIT_REASONS

@@ -4,8 +4,10 @@ defaults:
   - /stages/_defaults
   - _self_
 
-# The LiveCodeBench runs that give pass@k, as named in configs/livecodebench_run.
+# The LiveCodeBench runs that give pass@k, and those that give the flips, as named in
+# configs/livecodebench_run.
 sampled_run_kind: sampled
+greedy_run_kind: greedy
 bootstrap:
   num_resamples: 10000
   confidence: 0.95

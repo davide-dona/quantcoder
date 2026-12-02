@@ -15,6 +15,7 @@ from quantcoder.runs import pipeline
 class ReportConfig:
     output_root: str = omegaconf.MISSING
     sampled_run_kind: str = omegaconf.MISSING
+    greedy_run_kind: str = omegaconf.MISSING
     bootstrap: config_schemas.BootstrapConfig = omegaconf.MISSING
 
 
@@ -30,6 +31,7 @@ def main(config: ReportConfig) -> None:
     livecodebench_metrics = report_metrics.livecodebench(
         output_root=config.output_root,
         sampled_run_kind=config.sampled_run_kind,
+        greedy_run_kind=config.greedy_run_kind,
         bootstrap=config.bootstrap,
     )
     swe_bench_metrics = report_metrics.swe_bench(
