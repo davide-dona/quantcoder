@@ -25,38 +25,59 @@ SWE_BENCH_TABLE = layout.TableLayout(
         ),
     ]
 )
-# How the agent works on SWE-bench Verified, as means per task. The resolved and submitted
-# rates are in `SWE_BENCH_TABLE`.
-SWE_BENCH_WORKFLOW_TABLE = layout.TableLayout(
-    columns=[
-        layout.Column(header="Actions", column="num_actions", digits=1),
-        layout.Column(header="Calls", column="num_api_calls", digits=1),
-        layout.Column(header="Malformed", column="num_malformed_tool_calls", digits=2),
-        layout.Column(header="Repeated", column="num_repeated_actions", digits=2),
-        layout.ColumnGroup(
-            header="Tokens (k)",
-            columns=[
-                layout.Column(
-                    header="Prompt", column="prompt_tokens", digits=0, factor=1e-3
-                ),
-                layout.Column(
-                    header="Completion",
-                    column="completion_tokens",
-                    digits=1,
-                    factor=1e-3,
-                ),
-            ],
-        ),
-        layout.ColumnGroup(
-            header="Time (min)",
-            columns=[
-                layout.Column(
-                    header="Model", column="model_s", digits=1, factor=1 / 60
-                ),
-                layout.Column(
-                    header="Env.", column="environment_s", digits=1, factor=1 / 60
-                ),
-            ],
-        ),
-    ]
-)
+
+
+def _workflow_table(*, suffix: str) -> layout.TableLayout:
+    """Return the layout of a table of how the agent works on SWE-bench Verified, per task.
+
+    Every cell adds the half-width of its 95% interval.
+
+    Args:
+        suffix: Appended to each measure's column, `""` for the variant's mean or
+            `"_difference"` for its paired difference to BF16.
+
+    Returns:
+        layout.TableLayout: The table's layout.
+    """
+
+    def column(
+        header: str, name: str, *, digits: int, factor: float = 1.0
+    ) -> layout.Column:
+        return layout.Column(
+            header=header,
+            column=f"{name}{suffix}",
+            digits=digits,
+            factor=factor,
+            with_interval=True,
+        )
+
+    return layout.TableLayout(
+        columns=[
+            column("Actions", "num_actions", digits=1),
+            column("Calls", "num_api_calls", digits=1),
+            column("Malformed", "num_malformed_tool_calls", digits=2),
+            column("Repeated", "num_repeated_actions", digits=2),
+            layout.ColumnGroup(
+                header="Tokens (k)",
+                columns=[
+                    column("Prompt", "prompt_tokens", digits=0, factor=1e-3),
+                    column("Completion", "completion_tokens", digits=1, factor=1e-3),
+                ],
+            ),
+            layout.ColumnGroup(
+                header="Time (min)",
+                columns=[
+                    column("Model", "model_s", digits=1, factor=1 / 60),
+                    column("Env.", "environment_s", digits=1, factor=1 / 60),
+                ],
+            ),
+        ]
+    )
+
+
+# How the agent works on SWE-bench Verified, as means per task over the tasks with a finished
+# trajectory. The resolved and submitted rates are in `SWE_BENCH_TABLE`.
+SWE_BENCH_WORKFLOW_TABLE = _workflow_table(suffix="")
+# The same measures as paired differences to BF16, over the tasks both finished. The BF16
+# rows are empty.
+SWE_BENCH_WORKFLOW_DIFFERENCE_TABLE = _workflow_table(suffix="_difference")

@@ -3,10 +3,14 @@ import pathlib
 
 import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib import patches
 
 from quantcoder import model_variants
 from quantcoder.report import names
 from quantcoder.report.figures import style
+
+# The opacity of the band of the equivalence margin, light enough to sit behind the intervals.
+_MARGIN_ALPHA = 0.15
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -25,21 +29,30 @@ class _Metric:
     log_scale: bool = False
     # The value of the BF16 baseline, drawn as a horizontal line, when the metric is relative to it.
     baseline_value: float | None = None
+    # The half-width of the shaded band around the baseline value inside which a difference
+    # counts as equivalent, in the units of `column`, or None for no band.
+    equivalence_margin: float | None = None
 
 
 def plot_scores(
-    *, livecodebench: pd.DataFrame, swe_bench: pd.DataFrame, path: pathlib.Path
+    *,
+    livecodebench: pd.DataFrame,
+    swe_bench: pd.DataFrame,
+    equivalence_margin: float,
+    path: pathlib.Path,
 ) -> None:
     """Draw each benchmark score's difference to BF16 against precision, one panel per base model and benchmark.
 
     A difference is the mean per-task difference to the base model's BF16, with its paired
-    bootstrap interval, so BF16 is the line at zero.
+    bootstrap interval, so BF16 is the line at zero. A shaded band marks the equivalence
+    margin: a variant whose interval lies inside it is equivalent to its BF16.
 
     Args:
         livecodebench: Every variant's LiveCodeBench metrics, with the paired difference
             of pass@1.
         swe_bench: Every variant's SWE-bench metrics, with the paired difference of the
             resolved rate.
+        equivalence_margin: The half-width of the band around zero, a share.
         path: The `.pdf` file written.
     """
     baseline_handle = plt.Line2D(
@@ -48,6 +61,12 @@ def plot_scores(
         color=style.SECONDARY_COLOR,
         linewidth=0.8,
         label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
+    )
+    margin_handle = patches.Patch(
+        color=style.SECONDARY_COLOR,
+        alpha=_MARGIN_ALPHA,
+        linewidth=0.0,
+        label=rf"Equivalence ($\pm${equivalence_margin * 100:g} pp)",
     )
     _plot_against_precision(
         metrics=[
@@ -58,6 +77,7 @@ def plot_scores(
                 factor=100,
                 with_interval=True,
                 baseline_value=0,
+                equivalence_margin=equivalence_margin,
             ),
             _Metric(
                 frame=swe_bench,
@@ -66,9 +86,14 @@ def plot_scores(
                 factor=100,
                 with_interval=True,
                 baseline_value=0,
+                equivalence_margin=equivalence_margin,
             ),
         ],
-        legend_handles=[*style.method_handles(with_lines=False), baseline_handle],
+        legend_handles=[
+            *style.method_handles(with_lines=False),
+            baseline_handle,
+            margin_handle,
+        ],
         path=path,
     )
 
@@ -161,6 +186,16 @@ def _plot_against_precision(
                         color=style.SECONDARY_COLOR,
                         linewidth=0.8,
                         zorder=1,
+                    )
+                if metric.equivalence_margin is not None:
+                    margin = metric.equivalence_margin * metric.factor
+                    axis.axhspan(
+                        metric.baseline_value - margin,
+                        metric.baseline_value + margin,
+                        color=style.SECONDARY_COLOR,
+                        alpha=_MARGIN_ALPHA,
+                        linewidth=0.0,
+                        zorder=0,
                     )
                 rows = metric.frame[metric.frame["base_model"] == base_model]
                 for method in names.QUANTIZED_METHODS:

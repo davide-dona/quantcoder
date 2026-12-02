@@ -7,7 +7,7 @@ from hydra.core import config_store
 from quantcoder import config_schemas
 from quantcoder.report import metrics as report_metrics
 from quantcoder.report.figures import memory, precision
-from quantcoder.report.tables import fidelity, livecodebench, swe_bench
+from quantcoder.report.tables import fidelity, livecodebench, pairs, swe_bench
 from quantcoder.runs import pipeline
 
 
@@ -17,6 +17,8 @@ class ReportConfig:
     sampled_run_kind: str = omegaconf.MISSING
     greedy_run_kind: str = omegaconf.MISSING
     bootstrap: config_schemas.BootstrapConfig = omegaconf.MISSING
+    equivalence_margin: float = omegaconf.MISSING
+    rq2_pairs: list[config_schemas.VariantPairConfig] = omegaconf.MISSING
 
 
 config_store.ConfigStore.instance().store(name="report_schema", node=ReportConfig)
@@ -43,6 +45,7 @@ def main(config: ReportConfig) -> None:
     precision.plot_scores(
         livecodebench=livecodebench_metrics,
         swe_bench=swe_bench_metrics,
+        equivalence_margin=config.equivalence_margin,
         path=directory / "figure_rq1_scores.pdf",
     )
     precision.plot_fidelity(
@@ -55,9 +58,21 @@ def main(config: ReportConfig) -> None:
         swe_bench=swe_bench_metrics,
         path=directory / "figure_rq2_memory.pdf",
     )
+    pairs.write_pairs_table(
+        report_metrics.pair_comparisons(
+            output_root=config.output_root,
+            sampled_run_kind=config.sampled_run_kind,
+            pairs=config.rq2_pairs,
+            bootstrap=config.bootstrap,
+        ),
+        path=directory / "table_rq2_pairs.tex",
+    )
     # RQ3: how the agent works on SWE-bench
     swe_bench.SWE_BENCH_WORKFLOW_TABLE.write(
         swe_bench_metrics, path=directory / "table_rq3_workflow.tex"
+    )
+    swe_bench.SWE_BENCH_WORKFLOW_DIFFERENCE_TABLE.write(
+        swe_bench_metrics, path=directory / "table_rq3_workflow_difference.tex"
     )
     # Appendix
     fidelity.FIDELITY_TABLE.write(

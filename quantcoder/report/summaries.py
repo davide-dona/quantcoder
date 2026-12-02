@@ -88,6 +88,14 @@ class _Interval:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class _Difference:
+    """The mean per-unit difference between two variants and its confidence interval."""
+
+    value: float
+    interval: _Interval
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class _PairedValues:
     """A per-unit measure of a variant and of its baseline, over the units both have a value for, in the same unit order."""
 
@@ -152,6 +160,55 @@ def summarize(
     ]
     return pd.DataFrame(rows, columns=[*identity_columns, *summary_columns]).astype(
         identity_columns | dict.fromkeys(summary_columns, "float64")
+    )
+
+
+def compare_pairs(
+    units: pd.DataFrame,
+    *,
+    unit_column: str,
+    value_column: str,
+    pairs: list[config_schemas.VariantPairConfig],
+    bootstrap: config_schemas.BootstrapConfig,
+) -> pd.DataFrame:
+    """Compare the two variants of each pair on a per-unit measure, as the larger model minus the smaller.
+
+    The difference resamples the per-unit differences over the units both were scored on, so
+    the pairing between the two models is kept, as for a difference to the BF16 baseline.
+
+    Args:
+        units: One row per variant and unit, with `variant`, `unit_column` and
+            `value_column`.
+        unit_column: The column that names the unit, such as `instance_id`.
+        value_column: The per-unit measure compared, such as `resolved`.
+        pairs: The variants compared, by name.
+        bootstrap: The number of resamples, the interval's coverage and the seed.
+
+    Returns:
+        pd.DataFrame: One row per pair, in order, with `larger`, `smaller`, `difference`,
+            `difference_low` and `difference_high`. The difference is null when either
+            variant has no results yet or the two share no unit with a value.
+    """
+    rows = []
+    for pair in pairs:
+        row = {"larger": pair.larger, "smaller": pair.smaller}
+        difference = _paired_difference(
+            units[units["variant"] == pair.larger],
+            baseline=units[units["variant"] == pair.smaller],
+            unit_column=unit_column,
+            value_column=value_column,
+            bootstrap=bootstrap,
+        )
+        if difference is not None:
+            row |= {
+                "difference": difference.value,
+                "difference_low": difference.interval.low,
+                "difference_high": difference.interval.high,
+            }
+        rows.append(row)
+    columns = ["difference", "difference_low", "difference_high"]
+    return pd.DataFrame(rows, columns=["larger", "smaller", *columns]).astype(
+        {"larger": "string", "smaller": "string"} | dict.fromkeys(columns, "float64")
     )
 
 
@@ -244,14 +301,19 @@ def _mean(
     interval = _mean_interval(values, bootstrap=bootstrap)
     summary |= {f"{name}_low": interval.low, f"{name}_high": interval.high}
     if baseline is not None:
-        summary |= _paired_difference(
+        difference = _paired_difference(
             units,
             baseline=baseline,
             unit_column=unit_column,
             value_column=metric.column,
-            name=name,
             bootstrap=bootstrap,
         )
+        if difference is not None:
+            summary |= {
+                f"{name}_difference": difference.value,
+                f"{name}_difference_low": difference.interval.low,
+                f"{name}_difference_high": difference.interval.high,
+            }
     return summary
 
 
@@ -261,35 +323,32 @@ def _paired_difference(
     baseline: pd.DataFrame,
     unit_column: str,
     value_column: str,
-    name: str,
     bootstrap: config_schemas.BootstrapConfig,
-) -> dict[str, float]:
-    """Return a variant's mean per-unit difference to its baseline, with a paired bootstrap interval.
+) -> _Difference | None:
+    """Return a variant's mean per-unit difference to another variant, with a paired bootstrap interval.
 
     Args:
         variant: The variant's rows, one per unit.
-        baseline: The baseline's rows, one per unit, or none when it has no results yet.
+        baseline: The rows of the variant subtracted, one per unit, or none when it has no
+            results yet.
         unit_column: The column that names the unit.
         value_column: The per-unit measure compared.
-        name: The summary's name of the mean compared, which prefixes the returned keys.
         bootstrap: The number of resamples, the interval's coverage and the seed.
 
     Returns:
-        dict[str, float]: `<name>_difference`, `<name>_difference_low` and
-            `<name>_difference_high`, or nothing when the two share no unit with a value.
+        _Difference | None: The difference and its interval, or None when the two share no
+            unit with a value.
     """
     paired = _paired_values(
         variant, baseline=baseline, unit_column=unit_column, value_column=value_column
     )
     if len(paired.variant) == 0:
-        return {}
+        return None
     differences = paired.variant - paired.baseline
-    interval = _mean_interval(differences, bootstrap=bootstrap)
-    return {
-        f"{name}_difference": float(differences.mean()),
-        f"{name}_difference_low": interval.low,
-        f"{name}_difference_high": interval.high,
-    }
+    return _Difference(
+        value=float(differences.mean()),
+        interval=_mean_interval(differences, bootstrap=bootstrap),
+    )
 
 
 def _paired_values(

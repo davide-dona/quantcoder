@@ -127,8 +127,9 @@ def swe_bench(
         pd.DataFrame: One row per variant, with the identity columns, the resolved and
             submitted rates over all tasks, the share of each exit reason and the mean of
             each trajectory and request measure over the tasks with a finished trajectory, the
-            interval and difference to BF16 of the resolved rate, and the share of tasks that
-            flip from BF16's verdict in each direction.
+            interval and difference to BF16 of the resolved rate and of every trajectory and
+            request measure, and the share of tasks that flip from BF16's verdict in each
+            direction.
     """
     tasks = pipeline.SWE_BENCH_GRADE.collect(
         output_root=output_root, table=task_measures.TaskMeasures
@@ -144,7 +145,7 @@ def swe_bench(
                 column="exit_reason", categories=task_measures.EXIT_REASONS
             ),
             *(
-                summaries.Mean(column)
+                summaries.Mean(column, compared=True)
                 for column in (
                     "num_actions",
                     "num_malformed_tool_calls",
@@ -160,3 +161,72 @@ def swe_bench(
         ],
         bootstrap=bootstrap,
     )
+
+
+def pair_comparisons(
+    *,
+    output_root: str,
+    sampled_run_kind: str,
+    pairs: list[config_schemas.VariantPairConfig],
+    bootstrap: config_schemas.BootstrapConfig,
+) -> pd.DataFrame:
+    """Return each pair's memory and paired score differences, as the larger model minus the smaller.
+
+    Args:
+        output_root: The directory every stage writes under.
+        sampled_run_kind: The LiveCodeBench runs that give pass@k.
+        pairs: The variants compared, by name.
+        bootstrap: The resamples of the paired comparisons.
+
+    Returns:
+        pd.DataFrame: One row per pair, in order, with the variant names `larger` and
+            `smaller`, `pass@1_difference` and `resolved_rate_difference`, each with its
+            `_low` and `_high` bounds, then each side's identity columns and memory in GiB,
+            prefixed `larger_` and `smaller_`. A value is null while a variant it needs has
+            no results.
+    """
+    problems = pipeline.LIVECODEBENCH_GRADE.collect(
+        output_root=output_root, table=problem_measures.ProblemMeasures
+    )
+    tasks = pipeline.SWE_BENCH_GRADE.collect(
+        output_root=output_root, table=task_measures.TaskMeasures
+    )
+    livecodebench = summaries.compare_pairs(
+        problems[problems["run_kind"] == sampled_run_kind],
+        unit_column="question_id",
+        value_column="pass@1",
+        pairs=pairs,
+        bootstrap=bootstrap,
+    )
+    swe_bench = summaries.compare_pairs(
+        tasks,
+        unit_column="instance_id",
+        value_column="resolved",
+        pairs=pairs,
+        bootstrap=bootstrap,
+    )
+    # Name each benchmark's difference after its score, as in the per-variant summaries
+    frame = livecodebench.rename(
+        columns=lambda column: column.replace("difference", "pass@1_difference")
+    ).merge(
+        swe_bench.rename(
+            columns=lambda column: column.replace(
+                "difference", "resolved_rate_difference"
+            )
+        ),
+        on=["larger", "smaller"],
+        validate="one_to_one",
+    )
+    # Each side's identity, which names it in the table, and its memory
+    variants = memory(output_root=output_root)[
+        [*model_variants.ModelVariant.IDENTITY_COLUMNS, "full_context_request_gib"]
+    ].rename(columns={"full_context_request_gib": "gib"})
+    for side in ("larger", "smaller"):
+        frame = frame.merge(
+            variants.add_prefix(f"{side}_"),
+            left_on=side,
+            right_on=f"{side}_variant",
+            how="left",
+            validate="many_to_one",
+        ).drop(columns=f"{side}_variant")
+    return frame

@@ -98,7 +98,7 @@ class TableLayout:
         ]
         if any(group.header for group in groups):
             lines += _group_header(groups)
-        lines.append(_row([*_IDENTITY, *(column.header for column in columns)]))
+        lines.append(latex_row([*_IDENTITY, *(column.header for column in columns)]))
         variants = _sorted_variants(frame)
         for base_model, model_name in names.MODEL_NAMES.items():
             rows = variants[variants["base_model"] == base_model]
@@ -119,7 +119,7 @@ class TableLayout:
                     else ""
                 )
                 lines.append(
-                    _row(
+                    latex_row(
                         [
                             model_cell,
                             *precision_and_method,
@@ -149,10 +149,10 @@ def _group_header(groups: list[ColumnGroup]) -> list[str]:
         else:
             cells += [""] * width
         start += width
-    return [_row(cells), " ".join(rules)]
+    return [latex_row(cells), " ".join(rules)]
 
 
-def _row(cells: list[str]) -> str:
+def latex_row(cells: list[str]) -> str:
     """Join cells into one LaTeX row.
 
     Args:

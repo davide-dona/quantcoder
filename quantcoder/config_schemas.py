@@ -114,6 +114,12 @@ class BootstrapConfig:
     seed: int = omegaconf.MISSING
 
 
+@dataclasses.dataclass
+class VariantPairConfig:
+    larger: str = omegaconf.MISSING
+    smaller: str = omegaconf.MISSING
+
+
 def check_complete(config: omegaconf.DictConfig) -> None:
     """Raise if any value of a stage's config is still missing, before the stage does any work.
 
