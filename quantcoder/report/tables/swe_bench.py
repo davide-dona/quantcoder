@@ -2,7 +2,7 @@ from quantcoder.benchmarks.swe_bench import task_measures
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
-# SWE-bench Verified scores, the tasks whose verdict flips from BF16's, and why the agent stopped.
+# SWE-bench Verified Mini scores, the tasks whose verdict flips from BF16's, and why the agent stopped.
 SWE_BENCH_TABLE = layout.TableLayout(
     columns=[
         layout.Column.percent("Resolved", "resolved_rate", with_interval=True),
@@ -28,7 +28,7 @@ SWE_BENCH_TABLE = layout.TableLayout(
 
 
 def _workflow_table(*, suffix: str) -> layout.TableLayout:
-    """Return the layout of a table of how the agent works on SWE-bench Verified, per task.
+    """Return the layout of a table of how the agent works on SWE-bench Verified Mini, per task.
 
     Every cell adds the half-width of its 95% interval.
 
@@ -75,7 +75,7 @@ def _workflow_table(*, suffix: str) -> layout.TableLayout:
     )
 
 
-# How the agent works on SWE-bench Verified, as means per task over the tasks with a finished
+# How the agent works on SWE-bench Verified Mini, as means per task over the tasks with a finished
 # trajectory. The resolved and submitted rates are in `SWE_BENCH_TABLE`.
 SWE_BENCH_WORKFLOW_TABLE = _workflow_table(suffix="")
 # The same measures as paired differences to BF16, over the tasks both finished. The BF16

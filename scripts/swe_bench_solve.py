@@ -1,6 +1,7 @@
 import dataclasses
 from importlib import metadata
 
+import datasets
 import hydra
 import omegaconf
 from hydra.core import config_store
@@ -18,7 +19,6 @@ class SweBenchSolveConfig:
     endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
     context: config_schemas.ContextConfig = omegaconf.MISSING
     tasks: config_schemas.SweBenchTasksConfig = omegaconf.MISSING
-    num_tasks: int = omegaconf.MISSING
     agent: config_schemas.AgentConfig = omegaconf.MISSING
     output_root: str = omegaconf.MISSING
 
@@ -64,10 +64,13 @@ def main(config: SweBenchSolveConfig) -> None:
             tokenizer_id=config.model.hf_id,
             work_dir=work_dir,
         )
-        # Keep the run partial until every task finished
-        if num_finished < config.num_tasks:
+        # Keep the run partial until every task of the dataset finished
+        num_tasks = len(
+            datasets.load_dataset(config.tasks.hf_id, split=config.tasks.split)
+        )
+        if num_finished < num_tasks:
             raise RuntimeError(
-                f"{num_finished} of {config.num_tasks} tasks finished; run again to resume"
+                f"{num_finished} of {num_tasks} tasks finished; run again to resume"
             )
 
     print(f"Run directory: {run.dir}")

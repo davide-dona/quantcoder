@@ -61,7 +61,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 ### SWE-bench with SWE-agent
 
 - SWE-agent is the agent harness: the full version with function calling, so malformed tool calls can be counted. The SWE-bench harness judges whether each patch resolves its issue.
-- SWE-bench Verified, all 500 tasks, one greedy run per variant. That run gives both the resolved rate and the flips.
+- SWE-bench Verified Mini, the 50-task subset of SWE-bench Verified (Django and Sphinx), one greedy run per variant. That run gives both the resolved rate and the flips.
 - Each task gets at most 100 model calls. LiteLLM cannot price a local model, so SWE-agent's cost limits are off.
 - SWE-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
 

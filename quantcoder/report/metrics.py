@@ -117,7 +117,7 @@ def livecodebench(
 def swe_bench(
     *, output_root: str, bootstrap: config_schemas.BootstrapConfig
 ) -> pd.DataFrame:
-    """Return each variant's SWE-bench Verified metrics, as means over tasks.
+    """Return each variant's SWE-bench Verified Mini metrics, as means over tasks.
 
     Args:
         output_root: The directory every stage writes under.

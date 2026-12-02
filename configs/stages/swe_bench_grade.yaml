@@ -5,7 +5,7 @@ defaults:
   - /models: ???
   - /quantization/method: bf16
   - /quantization/precision: none
-  - /swe_bench_tasks@tasks: verified
+  - /swe_bench_tasks@tasks: verified_mini
   - _self_
 
 num_workers: 8

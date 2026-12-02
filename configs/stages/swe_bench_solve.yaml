@@ -8,11 +8,9 @@ defaults:
   - /serving/decoding: greedy
   - /serving/endpoint
   - /serving/context
-  - /swe_bench_tasks@tasks: verified
+  - /swe_bench_tasks@tasks: verified_mini
   - _self_
 
-# The tasks of the dataset. A batch with fewer finished tasks stays partial, to be resumed.
-num_tasks: 500
 agent:
   # The SWE-agent checkout at the commit pinned in pyproject.toml.
   checkout: ???

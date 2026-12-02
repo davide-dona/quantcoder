@@ -54,7 +54,7 @@ def plot_scores_against_memory(
             frame=swe_bench,
             column="resolved_rate",
             label="Resolved (%)",
-            title="SWE-bench Verified",
+            title="SWE-bench Verified Mini",
         ),
     ]
     with style.paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
