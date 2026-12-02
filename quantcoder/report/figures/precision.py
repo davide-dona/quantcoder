@@ -7,14 +7,15 @@ import pandas as pd
 from quantcoder import model_variants
 from quantcoder.report import names
 from quantcoder.report.figures import style
-from quantcoder.report.results import variant_results
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class _Measure:
+class _Metric:
     """One row of panels of a figure against precision."""
 
-    # The column of `VariantResults` drawn.
+    # One row per variant, with the identity columns and `column`.
+    frame: pd.DataFrame
+    # The column of `frame` drawn.
     column: str
     label: str
     # The factor the value is displayed in, such as 100 for a share in percent.
@@ -22,12 +23,12 @@ class _Measure:
     # Whether the panels draw the interval in `<column>_low` and `<column>_high`.
     with_interval: bool = False
     log_scale: bool = False
-    # The value of the BF16 baseline, drawn as a horizontal line, when the measure is relative to it.
+    # The value of the BF16 baseline, drawn as a horizontal line, when the metric is relative to it.
     baseline_value: float | None = None
 
 
-def plot_accuracy(
-    results: variant_results.VariantResults, *, path: pathlib.Path
+def plot_scores(
+    *, livecodebench: pd.DataFrame, swe_bench: pd.DataFrame, path: pathlib.Path
 ) -> None:
     """Draw each benchmark score's difference to BF16 against precision, one panel per base model and benchmark.
 
@@ -35,7 +36,10 @@ def plot_accuracy(
     bootstrap interval, so BF16 is the line at zero.
 
     Args:
-        results: Every variant's measures.
+        livecodebench: Every variant's LiveCodeBench metrics, with the paired difference
+            of pass@1.
+        swe_bench: Every variant's SWE-bench metrics, with the paired difference of the
+            resolved rate.
         path: The `.pdf` file written.
     """
     baseline_handle = plt.Line2D(
@@ -46,17 +50,18 @@ def plot_accuracy(
         label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
     )
     _plot_against_precision(
-        results,
-        measures=[
-            _Measure(
-                column="lcb_difference",
+        metrics=[
+            _Metric(
+                frame=livecodebench,
+                column="pass@1_difference",
                 label="$\\Delta$ pass@1 (pp)",
                 factor=100,
                 with_interval=True,
                 baseline_value=0,
             ),
-            _Measure(
-                column="swe_difference",
+            _Metric(
+                frame=swe_bench,
+                column="resolved_rate_difference",
                 label="$\\Delta$ resolved (pp)",
                 factor=100,
                 with_interval=True,
@@ -68,22 +73,28 @@ def plot_accuracy(
     )
 
 
-def plot_fidelity(
-    results: variant_results.VariantResults, *, path: pathlib.Path
-) -> None:
-    """Draw the KL divergence and top-1 agreement to BF16 on the held-out text against precision, one panel per base model and measure.
+def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
+    """Draw the KL divergence and top-1 agreement to BF16 on the held-out text against precision, one panel per base model and metric.
 
     Args:
-        results: Every variant's measures.
+        fidelity: Every variant's fidelity metrics.
         path: The `.pdf` file written.
     """
     _plot_against_precision(
-        results,
-        measures=[
-            _Measure(
-                column="kl_divergence", label="KL divergence", factor=1, log_scale=True
+        metrics=[
+            _Metric(
+                frame=fidelity,
+                column="kl_divergence",
+                label="KL divergence",
+                factor=1,
+                log_scale=True,
             ),
-            _Measure(column="top1_agreement", label="Top-1 agreement (%)", factor=100),
+            _Metric(
+                frame=fidelity,
+                column="top1_agreement",
+                label="Top-1 agreement (%)",
+                factor=100,
+            ),
         ],
         legend_handles=style.method_handles(with_lines=False),
         path=path,
@@ -91,26 +102,29 @@ def plot_fidelity(
 
 
 def _plot_against_precision(
-    results: variant_results.VariantResults,
     *,
-    measures: list[_Measure],
+    metrics: list[_Metric],
     legend_handles: list[plt.Artist],
     path: pathlib.Path,
 ) -> None:
-    """Draw each quantized variant's measures with precision as categories on x, one row of panels per measure and one column per base model.
+    """Draw each quantized variant's metrics with precision as categories on x, one row of panels per metric and one column per base model.
 
     Panels of one row share their y scale, so the base models compare directly. At each bit
     width the methods sit side by side, so their intervals do not overlap.
 
     Args:
-        results: Every variant's measures.
-        measures: The measures drawn, from the top row down.
+        metrics: The metrics drawn, from the top row down.
         legend_handles: The entries of the legend above the panels.
         path: The `.pdf` file written.
     """
-    frame = results.frame
     bits = sorted(
-        frame.loc[~frame["is_baseline"], "bits"].dropna().astype(int).unique(),
+        {
+            int(bit_width)
+            for metric in metrics
+            for bit_width in metric.frame.loc[
+                ~metric.frame["is_baseline"], "bits"
+            ].dropna()
+        },
         reverse=True,
     )
     # The methods sit side by side at each bit width, centered on its tick.
@@ -120,37 +134,35 @@ def _plot_against_precision(
     }
     with style.paper_figure(
         path=path,
-        height_in=1.5 * len(measures) + 0.35,
-        nrows=len(measures),
+        height_in=1.5 * len(metrics) + 0.35,
+        nrows=len(metrics),
         ncols=len(names.MODEL_NAMES),
         sharex=True,
         sharey="row",
         squeeze=False,
     ) as (figure, axes):
-        for row_index, (row_axes, measure) in enumerate(
-            zip(axes, measures, strict=True)
-        ):
-            row_axes[0].set_ylabel(measure.label)
+        for row_index, (row_axes, metric) in enumerate(zip(axes, metrics, strict=True)):
+            row_axes[0].set_ylabel(metric.label)
             for axis, (base_model, model_name) in zip(
                 row_axes, names.MODEL_NAMES.items(), strict=True
             ):
                 if row_index == 0:
                     axis.set_title(model_name)
-                if measure.log_scale:
+                if metric.log_scale:
                     axis.set_yscale("log")
                 axis.set_xticks(
                     range(len(bits)), labels=[names.precision_name(b) for b in bits]
                 )
                 axis.set_xlim(-0.5, len(bits) - 0.5)
                 style.style_axis(axis)
-                if measure.baseline_value is not None:
+                if metric.baseline_value is not None:
                     axis.axhline(
-                        measure.baseline_value,
+                        metric.baseline_value,
                         color=style.SECONDARY_COLOR,
                         linewidth=0.8,
                         zorder=1,
                     )
-                rows = frame[frame["base_model"] == base_model]
+                rows = metric.frame[metric.frame["base_model"] == base_model]
                 for method in names.QUANTIZED_METHODS:
                     for position, bit_width in enumerate(bits):
                         _draw_variant(
@@ -159,7 +171,7 @@ def _plot_against_precision(
                                 (rows["quantization_method"] == method)
                                 & (rows["bits"] == bit_width)
                             ],
-                            measure=measure,
+                            metric=metric,
                             method_style=style.METHOD_STYLES[method],
                             x=position + method_offsets[method],
                             color=style.MODEL_COLORS[base_model],
@@ -175,31 +187,31 @@ def _draw_variant(
     axis: plt.Axes,
     *,
     variant: pd.DataFrame,
-    measure: _Measure,
+    metric: _Metric,
     method_style: style.MethodStyle,
     x: float,
     color: str,
 ) -> None:
-    """Draw one quantized variant's value at `x`, with its interval when the measure has one.
+    """Draw one quantized variant's value at `x`, with its interval when the metric has one.
 
     Args:
         axis: The panel drawn on.
         variant: The variant's row, or no row when the variant has no results.
-        measure: The measure drawn.
+        metric: The metric drawn.
         method_style: How the variant's quantization method is drawn.
         x: Where the point sits on the x axis.
         color: The color of the variant's base model.
     """
     if len(variant) == 0:
         return
-    value = variant[measure.column] * measure.factor
-    if measure.with_interval:
+    value = variant[metric.column] * metric.factor
+    if metric.with_interval:
         style.draw_interval(
             axis,
             x=x,
             value=value,
-            low=variant[f"{measure.column}_low"] * measure.factor,
-            high=variant[f"{measure.column}_high"] * measure.factor,
+            low=variant[f"{metric.column}_low"] * metric.factor,
+            high=variant[f"{metric.column}_high"] * metric.factor,
             color=color,
             zorder=2,
         )

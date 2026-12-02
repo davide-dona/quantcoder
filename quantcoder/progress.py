@@ -11,7 +11,7 @@ def progress_printer(*, total: int, every: int, noun: str) -> Callable[[], None]
     Args:
         total: The number of calls expected.
         every: The number of calls between two printed lines.
-        noun: What one call counts, such as "answers", shown in each line.
+        noun: What one call counts, such as "responses", shown in each line.
 
     Returns:
         Callable[[], None]: The callback to call once per finished item.

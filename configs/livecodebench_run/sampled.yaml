@@ -1,7 +1,7 @@
-# The pass@k run: several answers per problem, with the sampling Qwen recommends.
+# The pass@k run: several responses per problem, with the sampling Qwen recommends.
 defaults:
   - /serving/decoding@decoding: qwen_recommended
   - _self_
 
 name: sampled
-num_samples: 10
+num_responses: 10

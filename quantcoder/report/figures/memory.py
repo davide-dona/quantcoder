@@ -7,7 +7,6 @@ import pandas as pd
 from quantcoder import model_variants
 from quantcoder.report import names
 from quantcoder.report.figures import style
-from quantcoder.report.results import variant_results
 
 # The BF16 baseline's marker, a star that stands out from the methods' markers.
 _BASELINE_MARKER = "*"
@@ -17,15 +16,21 @@ _BASELINE_MARKER = "*"
 class _Panel:
     """One benchmark's panel."""
 
-    # The score column of `VariantResults`, a share drawn in percent with the interval in
-    # `<column>_low` and `<column>_high`.
+    # One row per variant, with the identity columns and `column`.
+    frame: pd.DataFrame
+    # The score drawn, a share drawn in percent with the interval in `<column>_low` and
+    # `<column>_high`.
     column: str
     label: str
     title: str
 
 
 def plot_scores_against_memory(
-    results: variant_results.VariantResults, *, path: pathlib.Path
+    *,
+    memory: pd.DataFrame,
+    livecodebench: pd.DataFrame,
+    swe_bench: pd.DataFrame,
+    path: pathlib.Path,
 ) -> None:
     """Draw each benchmark score, with its interval, against the memory a variant needs.
 
@@ -33,14 +38,21 @@ def plot_scores_against_memory(
     line from its fewest bits to its BF16 baseline.
 
     Args:
-        results: Every variant's measures.
+        memory: Every served variant's memory metrics.
+        livecodebench: Every variant's LiveCodeBench metrics, with the interval of pass@1.
+        swe_bench: Every variant's SWE-bench metrics, with the interval of the resolved rate.
         path: The `.pdf` file written.
     """
-    frame = results.frame
     panels = [
-        _Panel(column="lcb_pass@1", label="pass@1 (%)", title="LiveCodeBench"),
         _Panel(
-            column="swe_resolved_rate",
+            frame=livecodebench,
+            column="pass@1",
+            label="pass@1 (%)",
+            title="LiveCodeBench",
+        ),
+        _Panel(
+            frame=swe_bench,
+            column="resolved_rate",
             label="Resolved (%)",
             title="SWE-bench Verified",
         ),
@@ -50,6 +62,9 @@ def plot_scores_against_memory(
         axes,
     ):
         for axis, panel in zip(axes, panels, strict=True):
+            frame = panel.frame.merge(
+                memory[["variant", "full_context_request_gib"]], on="variant"
+            )
             for base_model in names.MODEL_NAMES:
                 _draw_model(
                     axis,
@@ -59,7 +74,8 @@ def plot_scores_against_memory(
                 )
             axis.set_title(panel.title)
             axis.set_ylabel(panel.label)
-            _set_memory_axis(axis, memory_gib=frame["full_context_request_gib"])
+            # Every panel spans every served variant, so the panels share one x range.
+            _set_memory_axis(axis, memory_gib=memory["full_context_request_gib"])
             style.style_axis(axis)
         figure.supxlabel("Memory (GiB)")
         baseline_handle = plt.Line2D(

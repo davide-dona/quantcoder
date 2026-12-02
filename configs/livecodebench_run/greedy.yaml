@@ -1,7 +1,7 @@
-# The flips run: one greedy answer per problem.
+# The greedy run: one response per problem, at temperature 0.
 defaults:
   - /serving/decoding@decoding: greedy
   - _self_
 
 name: greedy
-num_samples: 1
+num_responses: 1

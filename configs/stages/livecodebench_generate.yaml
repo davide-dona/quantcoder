@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /livecodebench_sample_schema
+  - /livecodebench_generate_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
@@ -10,7 +10,7 @@ defaults:
   - /livecodebench_problems@problems: release_v6
   - _self_
 
-max_tokens: 8192
+max_output_tokens: 8192
 seed: 0
 num_workers: 64
 request_timeout_s: 1800

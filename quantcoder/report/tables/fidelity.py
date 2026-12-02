@@ -1,10 +1,10 @@
-from quantcoder.report.tables import tabular
+from quantcoder.report.tables import layout
 
 # Fidelity to BF16 on the held-out code text.
-FIDELITY_TABLE = tabular.Table(
+FIDELITY_TABLE = layout.TableLayout(
     columns=[
-        tabular.Column(header="PPL", column="perplexity", digits=3),
-        tabular.Column(header="KL", column="kl_divergence", digits=4),
-        tabular.Column.percent("Top-1", "top1_agreement"),
+        layout.Column(header="PPL", column="perplexity", digits=3),
+        layout.Column(header="KL", column="kl_divergence", digits=4),
+        layout.Column.percent("Top-1", "top1_agreement"),
     ]
 )

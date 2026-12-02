@@ -7,21 +7,20 @@ import openai
 from hydra.core import config_store
 
 from quantcoder import config_schemas, model_variants, progress
-from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
-from quantcoder.benchmarks.livecodebench import sampling
+from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
 from quantcoder.runs import pipeline
 from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
-class LiveCodeBenchSampleConfig:
+class LiveCodeBenchGenerateConfig:
     model: config_schemas.ModelConfig = omegaconf.MISSING
     quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
     endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
     livecodebench_run: config_schemas.LiveCodeBenchRunConfig = omegaconf.MISSING
     problems: config_schemas.LiveCodeBenchProblemsConfig = omegaconf.MISSING
-    max_tokens: int = omegaconf.MISSING
+    max_output_tokens: int = omegaconf.MISSING
     seed: int = omegaconf.MISSING
     num_workers: int = omegaconf.MISSING
     request_timeout_s: float = omegaconf.MISSING
@@ -29,16 +28,16 @@ class LiveCodeBenchSampleConfig:
 
 
 config_store.ConfigStore.instance().store(
-    name="livecodebench_sample_schema", node=LiveCodeBenchSampleConfig
+    name="livecodebench_generate_schema", node=LiveCodeBenchGenerateConfig
 )
 
 
 @hydra.main(
     version_base=None,
     config_path="../configs",
-    config_name="stages/livecodebench_sample",
+    config_name="stages/livecodebench_generate",
 )
-def main(config: LiveCodeBenchSampleConfig) -> None:
+def main(config: LiveCodeBenchGenerateConfig) -> None:
     config_schemas.check_complete(config)
     # Build the model variant from the config
     model_variant = model_variants.ModelVariant.from_config(
@@ -46,7 +45,7 @@ def main(config: LiveCodeBenchSampleConfig) -> None:
     )
     livecodebench_run = config.livecodebench_run
     # Skip the run if this variant already has one of this kind
-    run = pipeline.LIVECODEBENCH_SAMPLE.run_of(
+    run = pipeline.LIVECODEBENCH_GENERATE.run_of(
         output_root=config.output_root,
         variant=model_variant,
         run_kind=livecodebench_run.name,
@@ -69,26 +68,26 @@ def main(config: LiveCodeBenchSampleConfig) -> None:
         environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
         print(
-            f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_samples} "
-            f"samples ({livecodebench_run.name})"
+            f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_responses} "
+            f"responses ({livecodebench_run.name})"
         )
-        # Sample the answers to every problem from the server, and save them untested
-        generated = sampling.sample_answers(
+        # Ask the server for the responses to every problem, and save them ungraded
+        responses = livecodebench_responses.generate_responses(
             problems=problems,
             client=client,
             model=model_variant.name,
             decoding=livecodebench_run.decoding,
-            max_tokens=config.max_tokens,
-            num_samples=livecodebench_run.num_samples,
+            max_output_tokens=config.max_output_tokens,
+            num_responses=livecodebench_run.num_responses,
             seed=config.seed,
             num_workers=config.num_workers,
-            on_answer=progress.progress_printer(
-                total=len(problems) * livecodebench_run.num_samples,
+            on_response=progress.progress_printer(
+                total=len(problems) * livecodebench_run.num_responses,
                 every=500,
-                noun="answers",
+                noun="responses",
             ),
         )
-        generated.save(work_dir / livecodebench_answers.GeneratedAnswers.FILE_NAME)
+        responses.save(work_dir / livecodebench_responses.Responses.FILE_NAME)
 
     print(f"Run directory: {run.dir}")
 

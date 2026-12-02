@@ -1,50 +1,53 @@
-from quantcoder.benchmarks.swe import metrics as swe_metrics
+from quantcoder.benchmarks.swe_bench import task_measures
 from quantcoder.report import names
-from quantcoder.report.tables import tabular
+from quantcoder.report.tables import layout
 
 # SWE-bench Verified scores and why the agent stopped.
-SWE_BENCH_TABLE = tabular.Table(
+SWE_BENCH_TABLE = layout.TableLayout(
     columns=[
-        tabular.Column.percent("Resolved", "swe_resolved_rate", with_interval=True),
-        tabular.Column.percent("Submitted", "swe_submitted_rate"),
-        tabular.ColumnGroup(
+        layout.Column.percent("Resolved", "resolved_rate", with_interval=True),
+        layout.Column.percent("Submitted", "submitted_rate"),
+        layout.ColumnGroup(
             header="Exit (\\%)",
             columns=[
-                tabular.Column.percent(
-                    names.EXIT_REASON_NAMES[reason], f"swe_share_exit_{reason}"
+                layout.Column.percent(
+                    names.EXIT_REASON_NAMES[reason], f"share_exit_reason_{reason}"
                 )
-                for reason in swe_metrics.EXIT_REASONS
+                for reason in task_measures.EXIT_REASONS
             ],
         ),
     ]
 )
 # How the agent works on SWE-bench Verified, as means per task. The resolved and submitted
 # rates are in `SWE_BENCH_TABLE`.
-WORKFLOW_TABLE = tabular.Table(
+SWE_BENCH_WORKFLOW_TABLE = layout.TableLayout(
     columns=[
-        tabular.Column(header="Steps", column="swe_steps", digits=1),
-        tabular.Column(header="Calls", column="swe_api_calls", digits=1),
-        tabular.Column(header="Malformed", column="swe_malformed_tool_calls", digits=2),
-        tabular.Column(header="Repeated", column="swe_repeated_actions", digits=2),
-        tabular.ColumnGroup(
+        layout.Column(header="Actions", column="num_actions", digits=1),
+        layout.Column(header="Calls", column="num_api_calls", digits=1),
+        layout.Column(header="Malformed", column="num_malformed_tool_calls", digits=2),
+        layout.Column(header="Repeated", column="num_repeated_actions", digits=2),
+        layout.ColumnGroup(
             header="Tokens (k)",
             columns=[
-                tabular.Column(
-                    header="In", column="swe_input_tokens", digits=0, factor=1e-3
+                layout.Column(
+                    header="Prompt", column="prompt_tokens", digits=0, factor=1e-3
                 ),
-                tabular.Column(
-                    header="Out", column="swe_output_tokens", digits=1, factor=1e-3
+                layout.Column(
+                    header="Completion",
+                    column="completion_tokens",
+                    digits=1,
+                    factor=1e-3,
                 ),
             ],
         ),
-        tabular.ColumnGroup(
+        layout.ColumnGroup(
             header="Time (min)",
             columns=[
-                tabular.Column(
-                    header="Model", column="swe_model_s", digits=1, factor=1 / 60
+                layout.Column(
+                    header="Model", column="model_s", digits=1, factor=1 / 60
                 ),
-                tabular.Column(
-                    header="Env.", column="swe_environment_s", digits=1, factor=1 / 60
+                layout.Column(
+                    header="Env.", column="environment_s", digits=1, factor=1 / 60
                 ),
             ],
         ),

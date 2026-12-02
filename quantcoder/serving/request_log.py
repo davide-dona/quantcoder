@@ -12,8 +12,8 @@ from quantcoder import tables
 _PATH_ENV = "QUANTCODER_REQUEST_LOG"
 
 
-class RequestLog(tables.JsonlTable):
-    """A log of all requests the server has served."""
+class Requests(tables.JsonlTable):
+    """Every request the server has served, one row per request."""
 
     FILE_NAME = "requests.jsonl"
     COLUMNS = {
@@ -141,7 +141,7 @@ def _response_row(
     body: bytes, *, start_time: float, latency_s: float, status: int
 ) -> dict[str, Any]:
     """Build the log row of one response from its body."""
-    row: dict[str, Any] = dict.fromkeys(RequestLog.COLUMNS)
+    row: dict[str, Any] = dict.fromkeys(Requests.COLUMNS)
     row.update(start_time=start_time, latency_s=latency_s, status=status)
     try:
         response = json.loads(body)

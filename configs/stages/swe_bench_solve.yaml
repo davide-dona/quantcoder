@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /swe_solve_schema
+  - /swe_bench_solve_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
@@ -8,7 +8,7 @@ defaults:
   - /serving/decoding: greedy
   - /serving/endpoint
   - /serving/context
-  - /swe_bench: verified
+  - /swe_bench_tasks@tasks: verified
   - _self_
 
 # The tasks of the dataset. A batch with fewer finished tasks stays partial, to be resumed.

@@ -1,24 +1,24 @@
-from quantcoder.benchmarks.livecodebench import answers as livecodebench_answers
+from quantcoder.benchmarks.livecodebench import response_grades
 from quantcoder.report import names
-from quantcoder.report.tables import tabular
+from quantcoder.report.tables import layout
 
 # LiveCodeBench scores on the sampled runs.
-LIVECODEBENCH_TABLE = tabular.Table(
+LIVECODEBENCH_TABLE = layout.TableLayout(
     columns=[
-        tabular.Column.percent("pass@1", "lcb_pass@1", with_interval=True),
-        tabular.Column.percent("pass@5", "lcb_pass@5"),
+        layout.Column.percent("pass@1", "pass@1", with_interval=True),
+        layout.Column.percent("pass@5", "pass@5"),
     ]
 )
-# The share of each outcome of the sampled LiveCodeBench answers.
-LIVECODEBENCH_OUTCOMES_TABLE = tabular.Table(
+# The share of each outcome of the sampled LiveCodeBench responses.
+LIVECODEBENCH_OUTCOMES_TABLE = layout.TableLayout(
     columns=[
-        tabular.ColumnGroup(
+        layout.ColumnGroup(
             header="Outcome (\\%)",
             columns=[
-                tabular.Column.percent(
-                    names.OUTCOME_NAMES[failure_type], f"lcb_share_{failure_type}"
+                layout.Column.percent(
+                    names.OUTCOME_NAMES[outcome], f"share_outcome_{outcome}"
                 )
-                for failure_type in livecodebench_answers.FAILURE_TYPES
+                for outcome in response_grades.OUTCOMES
             ],
         )
     ]

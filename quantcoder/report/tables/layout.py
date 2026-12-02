@@ -5,7 +5,6 @@ from typing import Self
 import pandas as pd
 
 from quantcoder.report import names
-from quantcoder.report.results import variant_results
 
 # The headers of the columns on the left of every table, which say which variant a row is.
 _IDENTITY = ["Model", "Precision", "Method"]
@@ -18,7 +17,7 @@ class Column:
     """One numeric column of a table and how it writes a variant's value."""
 
     header: str
-    # The column of `VariantResults` written.
+    # The column of the written frame.
     column: str
     digits: int
     # The factor the value is written in, such as 100 for a share in percent.
@@ -32,7 +31,7 @@ class Column:
 
         Args:
             header: The column's header.
-            column: The column of `VariantResults` written, a share.
+            column: The column of the written frame, a share.
             with_interval: Whether the cell adds the half-width of the share's interval.
 
         Returns:
@@ -50,7 +49,7 @@ class Column:
         """Write a variant's value, with the half-width of its interval when the column has one.
 
         Args:
-            row: One variant of `VariantResults`.
+            row: One variant's row of the written frame.
 
         Returns:
             str: The cell's LaTeX, `_EMPTY` when the value is missing.
@@ -73,19 +72,17 @@ class ColumnGroup:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Table:
+class TableLayout:
     """A LaTeX `tabular` of every variant, one block of rows per base model, with the model, precision and method on the left."""
 
     # The numeric columns, right of the variant's identity, from left to right.
     columns: list[Column | ColumnGroup]
 
-    def write(
-        self, results: variant_results.VariantResults, *, path: pathlib.Path
-    ) -> None:
-        """Write the table of `results`.
+    def write(self, frame: pd.DataFrame, *, path: pathlib.Path) -> None:
+        """Write the table of every variant in `frame`.
 
         Args:
-            results: Every variant's measures.
+            frame: One row per variant, with the identity columns and every column written.
             path: The `.tex` file written.
         """
         groups = [
@@ -102,7 +99,7 @@ class Table:
         if any(group.header for group in groups):
             lines += _group_header(groups)
         lines.append(_row([*_IDENTITY, *(column.header for column in columns)]))
-        variants = _sorted_variants(results.frame)
+        variants = _sorted_variants(frame)
         for base_model, model_name in names.MODEL_NAMES.items():
             rows = variants[variants["base_model"] == base_model]
             if len(rows) == 0:

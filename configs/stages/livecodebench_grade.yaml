@@ -1,6 +1,6 @@
 # @package _global_
 defaults:
-  - /livecodebench_evaluate_schema
+  - /livecodebench_grade_schema
   - /stages/_defaults
   - /models: ???
   - /quantization/method: bf16
@@ -9,5 +9,5 @@ defaults:
   - /livecodebench_problems@problems: release_v6
   - _self_
 
-num_test_processes: 16
+num_workers: 16
 test_timeout_s: 6

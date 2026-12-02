@@ -6,7 +6,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - RQ1: Are quantized coding models equivalent to their BF16 base on agentic and coding tasks, and at what bit width does that stop holding?
 - RQ2: Under a fixed VRAM budget, does a larger quantized model beat a smaller model at higher precision?
-- RQ3: Beyond accuracy, does quantization change the agentic workflow (steps, tokens generated, repeated actions, malformed tool calls, wall-clock time)?
+- RQ3: Beyond accuracy, does quantization change the agentic workflow (actions, tokens generated, repeated actions, malformed tool calls, wall-clock time)?
 
 ## Configuration
 
@@ -53,9 +53,9 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 ### LiveCodeBench
 
-- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per answer, so that each request carries the full sampling settings and returns its token count.
+- LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per response, so that each request carries the full sampling settings and returns its token count.
 - Each problem is a single turn with no tools, so the runs give code and token counts but no tool calls.
-- pass@k: 10 samples per problem, reporting pass@1 and pass@5 with the unbiased estimator.
+- pass@k: 10 responses per problem, reporting pass@1 and pass@5 with the unbiased estimator.
 - Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
 ### SWE-bench with SWE-agent
@@ -69,16 +69,16 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 The benchmark tools already write everything we need. We only write the parsers that read their outputs into one table per benchmark:
 
-- LiveCodeBench: the generations and their judgments.
+- LiveCodeBench: the responses and their grades.
 - SWE-agent: the trajectory file of each task, with every step, tool call and observation.
-- SWE-bench: the evaluation report of each task.
+- SWE-bench: the harness's report, which grades the patch of each task.
 - vLLM: the token counts and latency of each request, which a small middleware loaded into the server appends to a file.
 - Hydra saves the resolved config of every run next to its outputs. Each run also records what the config does not hold: the branch commit, the vLLM version and the GPU.
 
 ## Phase 7: Metrics
 
-- LiveCodeBench: pass@k is the main metric. Tokens generated, answer length and failure type (wrong answer, runtime error, time limit, syntax error) are secondary.
-- SWE-bench: resolved rate, steps, input and output tokens, malformed tool calls, repeated actions, exit status and wall-clock time.
+- LiveCodeBench: pass@k is the main metric. Tokens generated, response length and outcome (wrong answer, runtime error, time limit, syntax error) are secondary.
+- SWE-bench: resolved rate, actions, prompt and completion tokens, malformed tool calls, repeated actions, exit reason and wall-clock time.
   - A repeated action is an executed action identical, tool and arguments, to the action just before it.
   - A malformed tool call is a model response SWE-agent cannot parse into exactly one valid tool call.
   - Wall-clock time is split into environment time, spent running actions in the task's container, and model time, the rest. Load on the Docker machine then does not count against the model.

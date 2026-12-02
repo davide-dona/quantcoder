@@ -10,7 +10,7 @@ from hydra.core import config_store
 
 from quantcoder import config_schemas, hub, model_variants
 from quantcoder.runs import pipeline
-from quantcoder.serving import memory_footprint, request_log
+from quantcoder.serving import memory_metrics, request_log
 from quantcoder.serving import server as vllm_server
 
 
@@ -66,7 +66,7 @@ def main(config: ServeConfig) -> None:
         endpoint=config.endpoint,
         context=config.context,
         log_path=run_dir / "server.log",
-        request_log_path=run_dir / request_log.RequestLog.FILE_NAME,
+        request_log_path=run_dir / request_log.Requests.FILE_NAME,
     ) as server:
         print(
             f"Serving {model_variant.name} at {server.base_url}, log in {server.log_path}"
@@ -74,11 +74,11 @@ def main(config: ServeConfig) -> None:
         signal.signal(signal.SIGTERM, lambda *_: server.terminate())
         server.wait_until_ready(config.startup_timeout_s)
         # Once loaded, save the memory the variant needs at the full context
-        memory_footprint.MemoryFootprint.of(
+        memory_metrics.MemoryMetrics.of(
             weights_dir=weights_dir,
             loaded_weights_gib=server.read_loaded_weights_gib(),
             max_model_len=config.context.max_model_len,
-        ).save(run_dir / memory_footprint.MemoryFootprint.FILE_NAME)
+        ).save(run_dir / memory_metrics.MemoryMetrics.FILE_NAME)
         print(f"Ready: {model_variant.name}")
         # Serve until the server is stopped
         exit_code = server.wait_until_exit()

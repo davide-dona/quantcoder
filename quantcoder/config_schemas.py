@@ -80,7 +80,7 @@ class DecodingConfig:
 @dataclasses.dataclass
 class LiveCodeBenchRunConfig:
     name: str = omegaconf.MISSING
-    num_samples: int = omegaconf.MISSING
+    num_responses: int = omegaconf.MISSING
     decoding: DecodingConfig = omegaconf.MISSING
 
 
@@ -93,7 +93,7 @@ class LiveCodeBenchProblemsConfig:
 
 
 @dataclasses.dataclass
-class SweBenchConfig:
+class SweBenchTasksConfig:
     hf_id: str = omegaconf.MISSING
     split: str = omegaconf.MISSING
 

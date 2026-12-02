@@ -11,7 +11,7 @@ METHOD_NAMES = {model_variants.BASELINE_METHOD: "BF16", "gptq": "GPTQ", "awq": "
 QUANTIZED_METHODS = [
     method for method in METHOD_NAMES if method != model_variants.BASELINE_METHOD
 ]
-# The names of the outcomes of a LiveCodeBench answer, keyed like `FAILURE_TYPES`.
+# The names of the outcomes of a LiveCodeBench response, keyed like `OUTCOMES`.
 OUTCOME_NAMES = {
     "passed": "Pass",
     "no_code": "No code",

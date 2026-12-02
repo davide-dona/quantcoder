@@ -10,10 +10,10 @@ _DTYPE_BYTES = {"float32": 4, "bfloat16": 2, "float16": 2}
 _CACHE_DTYPE_BYTES = _DTYPE_BYTES["bfloat16"]
 
 
-class MemoryFootprint(tables.JsonRowTable):
+class MemoryMetrics(tables.JsonRowTable):
     """The GPU memory a variant needs to serve one request at its full context."""
 
-    FILE_NAME = "memory.json"
+    FILE_NAME = "memory_metrics.json"
     COLUMNS = {
         "loaded_weights_gib": "float64",
         "full_context_cache_gib": "float64",
@@ -25,7 +25,7 @@ class MemoryFootprint(tables.JsonRowTable):
     def of(
         cls, *, weights_dir: pathlib.Path, loaded_weights_gib: float, max_model_len: int
     ) -> Self:
-        """Build the footprint of a served Qwen3.5 model at `max_model_len` tokens.
+        """Measure the memory of a served Qwen3.5 model at `max_model_len` tokens.
 
         Args:
             weights_dir: The checkpoint the server loaded, whose `config.json` gives the model's shape.
@@ -33,7 +33,7 @@ class MemoryFootprint(tables.JsonRowTable):
             max_model_len: The most tokens one request holds, prompt and output together.
 
         Returns:
-            Self: The footprint.
+            Self: The metrics.
         """
         cache_gib = (
             _full_context_cache_bytes(
