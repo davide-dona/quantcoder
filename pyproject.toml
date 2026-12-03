@@ -31,7 +31,7 @@ livecodebench = [
     "openai>=1.59",
 ]
 swe = [
-    "sweagent",
+    "mini-swe-agent==2.4.6",
     "swebench==5.0.2",
 ]
 dev = [
@@ -45,7 +45,6 @@ conflicts = [
 
 [tool.uv.sources]
 livecodebench = { git = "https://github.com/LiveCodeBench/LiveCodeBench", rev = "28fef95ea8c9f7a547c8329f2cd3d32b92c1fa24" }
-sweagent = { git = "https://github.com/SWE-agent/SWE-agent", rev = "3ea751c087f32b16e039a2233dd6eefecef325d5" }
 
 [build-system]
 requires = ["uv_build>=0.11.14,<0.12.0"]

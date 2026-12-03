@@ -100,7 +100,6 @@ class SweBenchTasksConfig:
 
 @dataclasses.dataclass
 class AgentConfig:
-    checkout: str = omegaconf.MISSING
     base_config: str = omegaconf.MISSING
     call_limit: int = omegaconf.MISSING
     max_output_tokens: int = omegaconf.MISSING

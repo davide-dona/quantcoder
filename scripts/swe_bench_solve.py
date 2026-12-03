@@ -17,7 +17,6 @@ class SweBenchSolveConfig:
     quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
     decoding: config_schemas.DecodingConfig = omegaconf.MISSING
     endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
-    context: config_schemas.ContextConfig = omegaconf.MISSING
     tasks: config_schemas.SweBenchTasksConfig = omegaconf.MISSING
     agent: config_schemas.AgentConfig = omegaconf.MISSING
     output_root: str = omegaconf.MISSING
@@ -47,21 +46,18 @@ def main(config: SweBenchSolveConfig) -> None:
 
     with run.resume(
         config=config,
-        environment={
-            "sweagent_version": metadata.version("sweagent"),
-            "swe_rex_version": metadata.version("swe-rex"),
-        },
+        environment={"mini_swe_agent_version": metadata.version("mini-swe-agent")},
     ) as work_dir:
-        print(f"Running SWE-agent with {model_variant.name} on {config.tasks.hf_id}")
-        # Run SWE-agent on every task against the variant's server, resuming a partial batch
+        print(
+            f"Running mini-swe-agent with {model_variant.name} on {config.tasks.hf_id}"
+        )
+        # Run mini-swe-agent on every task against the variant's server, resuming a partial batch
         num_finished = agent.solve_tasks(
             agent=config.agent,
             tasks=config.tasks,
             decoding=config.decoding,
             endpoint=config.endpoint,
-            context=config.context,
             served_model_name=model_variant.name,
-            tokenizer_id=config.model.hf_id,
             work_dir=work_dir,
         )
         # Keep the run partial until every task of the dataset finished

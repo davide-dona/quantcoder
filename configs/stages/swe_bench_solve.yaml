@@ -7,15 +7,13 @@ defaults:
   - /quantization/precision: none
   - /serving/decoding: greedy
   - /serving/endpoint
-  - /serving/context
   - /swe_bench_tasks@tasks: verified_mini
   - _self_
 
 agent:
-  # The SWE-agent checkout at the commit pinned in pyproject.toml.
-  checkout: ???
-  base_config: config/default.yaml
-  call_limit: 100
-  # Each prompt may fill the context but for this many tokens of output.
+  # mini-swe-agent's shipped SWE-bench config, as on the Bash Only leaderboard.
+  base_config: swebench.yaml
+  call_limit: 250
+  # Each call may generate at most this many tokens of output.
   max_output_tokens: 8192
   num_workers: 8

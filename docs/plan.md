@@ -58,19 +58,20 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 - pass@k: 10 responses per problem, reporting pass@1 and pass@5 with the unbiased estimator.
 - Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
-### SWE-bench with SWE-agent
+### SWE-bench with mini-swe-agent
 
-- SWE-agent is the agent harness: the full version with function calling, so malformed tool calls can be counted. The SWE-bench harness judges whether each patch resolves its issue.
+- mini-swe-agent v2 is the agent harness, set up as on the SWE-bench Bash Only leaderboard: its shipped `swebench.yaml`, one `bash` tool called through function calling, and greedy decoding. Malformed tool calls can then be counted. The SWE-bench harness judges whether each patch resolves its issue, as it does for the leaderboard.
 - SWE-bench Verified Mini, the 50-task subset of SWE-bench Verified (Django and Sphinx), one greedy run per variant. That run gives both the resolved rate and the flips.
-- Each task gets at most 100 model calls. LiteLLM cannot price a local model, so SWE-agent's cost limits are off.
-- SWE-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
+- As on the leaderboard, each task gets at most 250 model calls and each command at most 60 seconds. Each call generates at most 8,192 tokens. LiteLLM cannot price a local model, so the cost limit never triggers.
+- A task that ends on a limit or an error submits no patch, and the harness counts it as unresolved.
+- mini-swe-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
 
 ## Phase 6: Logging
 
 The benchmark tools already write everything we need. We only write the parsers that read their outputs into one table per benchmark:
 
 - LiveCodeBench: the responses and their grades.
-- SWE-agent: the trajectory file of each task, with every step, tool call and observation.
+- mini-swe-agent: the trajectory file of each task, with every model response, tool call and observation.
 - SWE-bench: the harness's report, which grades the patch of each task.
 - vLLM: the token counts and latency of each request, which a small middleware loaded into the server appends to a file.
 - Hydra saves the resolved config of every run next to its outputs. Each run also records what the config does not hold: the branch commit, the vLLM version and the GPU.
@@ -79,9 +80,9 @@ The benchmark tools already write everything we need. We only write the parsers 
 
 - LiveCodeBench: pass@k is the main metric. Tokens generated, response length and outcome (wrong answer, runtime error, time limit, syntax error) are secondary.
 - SWE-bench: resolved rate, actions, prompt and completion tokens, malformed tool calls, repeated actions, exit reason and wall-clock time.
-  - A repeated action is an executed action identical, tool and arguments, to the action just before it.
-  - A malformed tool call is a model response SWE-agent cannot parse into exactly one valid tool call.
-  - Wall-clock time is split into environment time, spent running actions in the task's container, and model time, the rest. Load on the Docker machine then does not count against the model.
+  - An action is one executed bash command. A repeated action is a command identical to the one just before it.
+  - A malformed tool call is a model response mini-swe-agent cannot parse into at least one valid `bash` tool call.
+  - Wall-clock time runs from the start of the task's first model request to the end of its last, as the server logs them. Model time is the sum of the request latencies, and environment time, spent running commands in the task's container, is the rest. Load on the Docker machine then does not count against the model.
 - Flips, on both benchmarks against the model's own BF16 version: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
 - KL divergence against the model's own BF16 version, on a fixed code text that is the same for every variant, computed exactly over the full vocabulary offline with HF transformers. Both models read the same text, as in the fixed-text setup of Dutta et al.
   - The text is a set of held-out Magicoder OSS-Instruct samples, the same dataset as the calibration set, with none of the calibration samples in it.
