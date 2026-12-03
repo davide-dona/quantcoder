@@ -63,7 +63,7 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
         max_retries=5,
     )
 
-    with run.open(
+    with run.resume(
         config=config,
         environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
@@ -71,8 +71,8 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
             f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_responses} "
             f"responses ({livecodebench_run.name})"
         )
-        # Ask the server for the responses to every problem, and save them ungraded
-        responses = livecodebench_responses.generate_responses(
+        # Ask the server for the responses to every problem, resuming a partial run, and save them ungraded
+        num_finished = livecodebench_responses.generate_responses(
             problems=problems,
             client=client,
             model=model_variant.name,
@@ -81,13 +81,19 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
             num_responses=livecodebench_run.num_responses,
             seed=config.seed,
             num_workers=config.num_workers,
+            work_dir=work_dir,
             on_response=progress.progress_printer(
                 total=len(problems) * livecodebench_run.num_responses,
                 every=500,
                 noun="responses",
             ),
         )
-        responses.save(work_dir / livecodebench_responses.Responses.FILE_NAME)
+        # Keep the run partial until every response of every problem finished
+        num_responses = len(problems) * livecodebench_run.num_responses
+        if num_finished < num_responses:
+            raise RuntimeError(
+                f"{num_finished} of {num_responses} responses finished; run again to resume"
+            )
 
     print(f"Run directory: {run.dir}")
 

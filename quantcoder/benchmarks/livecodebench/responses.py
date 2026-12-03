@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import pathlib
 from collections.abc import Callable
 from concurrent import futures
 from typing import TYPE_CHECKING
@@ -11,10 +13,10 @@ if TYPE_CHECKING:
     from lcb_runner.benchmarks import code_generation as code_generation_benchmark
 
 
-class Responses(tables.ParquetTable):
+class Responses(tables.JsonlTable):
     """Every response of one run, one row per problem and response, before it is graded."""
 
-    FILE_NAME = "responses.parquet"
+    FILE_NAME = "responses.jsonl"
     COLUMNS = {
         "question_id": "string",
         "platform": "string",
@@ -39,9 +41,10 @@ def generate_responses(
     num_responses: int,
     seed: int,
     num_workers: int,
+    work_dir: pathlib.Path,
     on_response: Callable[[], None],
-) -> Responses:
-    """Ask the server for `num_responses` responses to each problem, one request per response.
+) -> int:
+    """Ask the server for `num_responses` responses to each problem, one request per response, appending each to the run.
 
     Args:
         problems: The problems.
@@ -52,10 +55,11 @@ def generate_responses(
         num_responses: The number of responses per problem.
         seed: The seed the per-request seeds are derived from.
         num_workers: The number of requests in flight at once.
+        work_dir: The run's directory, whose saved responses are not asked again.
         on_response: Called after each response, to report progress.
 
     Returns:
-        Responses: One row per response.
+        int: The number of responses saved, in this attempt or an earlier one.
     """
     from lcb_runner import lm_styles
     from lcb_runner.prompts import code_generation as code_generation_prompts
@@ -87,7 +91,7 @@ def generate_responses(
             "question_id": problem.question_id,
             "platform": problem.platform.value,
             "difficulty": problem.difficulty.value,
-            "contest_date": problem.contest_date,
+            "contest_date": problem.contest_date.isoformat(),
             "response_index": response_index,
             "output": output,
             "code": extraction_utils.extract_code(output, style),
@@ -96,12 +100,33 @@ def generate_responses(
             "finish_reason": response.choices[0].finish_reason,
         }
 
-    # One job for each response of each problem, run in parallel
+    # Drop a last response left unfinished by a killed run, and read the saved ones
+    path = work_dir / Responses.FILE_NAME
+    path.touch()
+    text = path.read_text()
+    path.write_text(text[: text.rfind("\n") + 1])
+    saved = Responses.load(path).frame
+    done = set(zip(saved["question_id"], saved["response_index"], strict=True))
+
+    # One job for each response of each problem not saved yet, run in parallel
     jobs = [
         (problem_index, response_index)
         for problem_index in range(len(problems))
         for response_index in range(num_responses)
+        if (problems[problem_index].question_id, response_index) not in done
     ]
-    with futures.ThreadPoolExecutor(max_workers=num_workers) as executor:
-        rows = list(executor.map(lambda job: respond(*job), jobs))
-    return Responses.from_rows(rows)
+    with (
+        futures.ThreadPoolExecutor(max_workers=num_workers) as executor,
+        path.open("a", buffering=1) as file,
+    ):
+        submitted = {executor.submit(respond, *job): job for job in jobs}
+        for future in futures.as_completed(submitted):
+            if error := future.exception():
+                problem_index, response_index = submitted[future]
+                print(
+                    f"  {problems[problem_index].question_id} response {response_index} failed: {error}",
+                    flush=True,
+                )
+            else:
+                file.write(json.dumps(future.result()) + "\n")
+    return len(Responses.load(path).frame)
