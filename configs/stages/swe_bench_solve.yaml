@@ -14,6 +14,4 @@ agent:
   # mini-swe-agent's shipped SWE-bench config, as on the Bash Only leaderboard.
   base_config: swebench.yaml
   call_limit: 250
-  # Each call may generate at most this many tokens of output.
-  max_output_tokens: 8192
   num_workers: 8

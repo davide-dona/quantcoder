@@ -9,5 +9,5 @@ defaults:
   - /livecodebench_problems@problems: release_v6
   - _self_
 
-num_workers: 16
+num_workers: 8
 test_timeout_s: 6

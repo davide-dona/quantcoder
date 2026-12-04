@@ -10,7 +10,7 @@ defaults:
   - /livecodebench_problems@problems: release_v6
   - _self_
 
-max_output_tokens: 8192
+max_output_tokens: 32768
 seed: 0
 num_workers: 64
-request_timeout_s: 1800
+request_timeout_s: 3600

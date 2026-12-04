@@ -102,7 +102,6 @@ class SweBenchTasksConfig:
 class AgentConfig:
     base_config: str = omegaconf.MISSING
     call_limit: int = omegaconf.MISSING
-    max_output_tokens: int = omegaconf.MISSING
     num_workers: int = omegaconf.MISSING
 
 

@@ -46,7 +46,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - vLLM starts one OpenAI-compatible server per variant on the A100 64GB. The benchmark runners only talk to that server, so serving and benchmarking stay separate.
 - 27B in BF16 is about 54 GB of weights, which leaves too little room for long contexts on one GPU. It runs with tensor parallelism on 2 GPUs. Any other variant whose weights and context do not fit runs the same way.
-- Fixed for every variant: the vLLM version, a maximum context length of 65,536 tokens, the seed, and vLLM's tool-call parser for Qwen3.5 (`qwen3_coder`).
+- Fixed for every variant: the vLLM version, a maximum context length of 131,072 tokens, the seed, and vLLM's tool-call parser for Qwen3.5 (`qwen3_coder`).
 - Sampling is set by each client per request. The sampled LiveCodeBench runs use Qwen's non-thinking settings (temperature 0.7, top_p 0.8, top_k 20, presence penalty 1.5). The greedy runs use temperature 0.
 
 ## Phase 5: Benchmarks
@@ -62,7 +62,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - mini-swe-agent v2 is the agent harness, set up as on the SWE-bench Bash Only leaderboard: its shipped `swebench.yaml`, one `bash` tool called through function calling, and greedy decoding. Malformed tool calls can then be counted. The SWE-bench harness judges whether each patch resolves its issue, as it does for the leaderboard.
 - SWE-bench Verified Mini, the 50-task subset of SWE-bench Verified (Django and Sphinx), one greedy run per variant. That run gives both the resolved rate and the flips.
-- As on the leaderboard, each task gets at most 250 model calls and each command at most 60 seconds. Each call generates at most 8,192 tokens. LiteLLM cannot price a local model, so the cost limit never triggers.
+- As on the leaderboard, each task gets at most 250 model calls and each command at most 60 seconds. No call has an output cap, so a response may fill what is left of the context. LiteLLM cannot price a local model, so the cost limit never triggers.
 - A task that ends on a limit or an error submits no patch, and the harness counts it as unresolved.
 - mini-swe-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
 
@@ -86,7 +86,8 @@ The benchmark tools already write everything we need. We only write the parsers 
 - Flips, on both benchmarks against the model's own BF16 version: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
 - KL divergence against the model's own BF16 version, on a fixed code text that is the same for every variant, computed exactly over the full vocabulary offline with HF transformers. Both models read the same text, as in the fixed-text setup of Dutta et al.
   - The text is a set of held-out Magicoder OSS-Instruct samples, the same dataset as the calibration set, with none of the calibration samples in it.
-- Memory, for RQ2: the weight memory vLLM reports when it loads the variant, plus the cache of one sequence at 65,536 tokens, computed from the model shape. Only the full-attention layers keep keys and values per token; the linear-attention layers keep a fixed-size state.
+  - The KL is averaged over all token positions of the text, every token weighed alike, as perplexity is. Dutta et al. average per answer option in their multiple-choice formula (Eq. 1) and do not state the averaging of their fixed-text KL.
+- Memory, for RQ2: the weight memory vLLM reports when it loads the variant, plus the cache of one sequence at 131,072 tokens, computed from the model shape. Only the full-attention layers keep keys and values per token; the linear-attention layers keep a fixed-size state.
 
 - Differences to BF16 are reported with a 95% paired bootstrap interval over problems or tasks, and flips with the exact McNemar test.
 

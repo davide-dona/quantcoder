@@ -1,3 +1,3 @@
 # @package context
 # The most tokens one request holds, prompt and output together.
-max_model_len: 65536
+max_model_len: 131072

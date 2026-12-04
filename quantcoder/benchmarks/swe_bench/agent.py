@@ -115,7 +115,6 @@ def _agent_overrides(
                 "api_key": "EMPTY",
                 "temperature": decoding.temperature,
                 "top_p": decoding.top_p,
-                "max_tokens": agent.max_output_tokens,
             },
             "cost_tracking": "ignore_errors",
         },
