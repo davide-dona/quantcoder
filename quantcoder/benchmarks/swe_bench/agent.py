@@ -103,6 +103,7 @@ def _agent_overrides(
 ) -> dict[str, Any]:
     """Build the mini-swe-agent configuration that is merged over the base config to run one variant.
 
+    Each task runs in a Singularity sandbox without `--fakeroot`, as on Leonardo, where the agent runs.
     The model is called through LiteLLM's `hosted_vllm` provider. LiteLLM cannot price a
     local model, so cost tracking ignores it, the cost limit never triggers and the call limit bounds each task.
     """
@@ -117,5 +118,9 @@ def _agent_overrides(
                 "top_p": decoding.top_p,
             },
             "cost_tracking": "ignore_errors",
+        },
+        "environment": {
+            "environment_class": "singularity",
+            "exec_args": ["--contain", "--cleanenv"],
         },
     }

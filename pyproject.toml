@@ -44,7 +44,7 @@ conflicts = [
 ]
 
 [tool.uv.sources]
-livecodebench = { git = "https://github.com/LiveCodeBench/LiveCodeBench", rev = "28fef95ea8c9f7a547c8329f2cd3d32b92c1fa24" }
+livecodebench = { path = "third_party/LiveCodeBench", editable = true }
 
 [build-system]
 requires = ["uv_build>=0.11.14,<0.12.0"]

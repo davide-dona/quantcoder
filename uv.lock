@@ -1814,7 +1814,7 @@ wheels = [
 [[package]]
 name = "livecodebench"
 version = "0.1.0"
-source = { git = "https://github.com/LiveCodeBench/LiveCodeBench?rev=28fef95ea8c9f7a547c8329f2cd3d32b92c1fa24#28fef95ea8c9f7a547c8329f2cd3d32b92c1fa24" }
+source = { editable = "third_party/LiveCodeBench" }
 dependencies = [
     { name = "annotated-types" },
     { name = "anthropic" },
@@ -1827,6 +1827,21 @@ dependencies = [
     { name = "together" },
     { name = "torch", version = "2.13.0", source = { registry = "https://pypi.org/simple" } },
     { name = "vllm", version = "0.32.0", source = { registry = "https://pypi.org/simple" } },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "annotated-types", specifier = ">=0.7.0" },
+    { name = "anthropic", specifier = ">=0.42.0" },
+    { name = "cohere", specifier = ">=5.13.6" },
+    { name = "datasets", specifier = ">=3.2.0" },
+    { name = "google-genai", specifier = ">=0.6.0" },
+    { name = "mistralai", specifier = "==0.4.2" },
+    { name = "openai", specifier = ">=1.59.6" },
+    { name = "pebble", specifier = ">=5.1.0" },
+    { name = "together", specifier = ">=0.21.0" },
+    { name = "torch", specifier = ">=2.3.0" },
+    { name = "vllm", specifier = ">=0.5.0.post1" },
 ]
 
 [[package]]
@@ -3678,7 +3693,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [{ name = "ruff", specifier = ">=0.17.6" }]
 livecodebench = [
-    { name = "livecodebench", git = "https://github.com/LiveCodeBench/LiveCodeBench?rev=28fef95ea8c9f7a547c8329f2cd3d32b92c1fa24" },
+    { name = "livecodebench", editable = "third_party/LiveCodeBench" },
     { name = "openai", specifier = ">=1.59" },
 ]
 quantize = [
