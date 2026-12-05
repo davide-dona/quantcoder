@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import pathlib
 from collections.abc import Callable
@@ -62,8 +63,11 @@ def generate_responses(
         int: The number of responses saved, in this attempt or an earlier one.
     """
     from lcb_runner import lm_styles
-    from lcb_runner.prompts import code_generation as code_generation_prompts
     from lcb_runner.utils import extraction_utils
+
+    # LiveCodeBench opens its few-shot examples relative to its repo root when the prompts are imported
+    with contextlib.chdir(pathlib.Path(lm_styles.__file__).parents[1]):
+        from lcb_runner.prompts import code_generation as code_generation_prompts
 
     # The prompt and the code extraction LiveCodeBench uses for chat models served behind an OpenAI API.
     style = lm_styles.LMStyle.OpenAIChat

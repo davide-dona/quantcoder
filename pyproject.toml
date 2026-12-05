@@ -27,6 +27,7 @@ serve = [
     "vllm==0.34.0",
 ]
 livecodebench = [
+    "anthropic<1",
     "livecodebench",
     "openai>=1.59",
 ]
