@@ -13,5 +13,5 @@ num_sequences: 256
 max_seq_length: 2048
 # The GPUs of each model. A 27B model in BF16 needs two.
 baseline_gpus: [0]
-variant_gpus: [1]
+variant_gpus: [0]
 memory_per_gpu: 60GiB

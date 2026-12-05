@@ -82,12 +82,12 @@ def main(config: QuantizeConfig) -> None:
         print(
             f"Quantizing {model_variant.name} on {len(calibration_rows)} calibration samples"
         )
-        # Load the base model in BF16, offloaded to the CPU until each layer is calibrated
+        # Load the base model in BF16 on the GPU
         with llmcompressor_utils.load_context(
             transformers.AutoModelForImageTextToText, load_mtp=False
         ):
             model = transformers.AutoModelForImageTextToText.from_pretrained(
-                base_dir, dtype=torch.bfloat16, device_map="auto_offload"
+                base_dir, dtype=torch.bfloat16, device_map="cuda"
             )
         offload.set_onload_device(model, "cuda")
         # Calibrate and quantize the model with the method's recipe
