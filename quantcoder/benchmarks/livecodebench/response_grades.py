@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 # How a response did on its tests: `passed`, or why it failed.
 OUTCOMES = (
     "passed",
+    "output_limit",
     "no_code",
     "syntax_error",
     "wrong_answer",
@@ -78,15 +79,19 @@ def grade_responses(
     # A response passes when every test passed, the rule of LiveCodeBench's own pass@k.
     grades["passed"] = [all(result > 0 for result in tests) for tests in test_results]
     grades["outcome"] = [
-        _outcome(code=code, passed=passed, metadata=meta)
-        for code, passed, meta in zip(
-            grades["code"], grades["passed"], test_metadata, strict=True
+        _outcome(code=code, finish_reason=reason, passed=passed, metadata=meta)
+        for code, reason, passed, meta in zip(
+            grades["code"],
+            grades["finish_reason"],
+            grades["passed"],
+            test_metadata,
+            strict=True,
         )
     ]
     return ResponseGrades(grades)
 
 
-def _outcome(*, code: str, passed: bool, metadata: dict) -> str:
+def _outcome(*, code: str, finish_reason: str, passed: bool, metadata: dict) -> str:
     """Name how a response did, from its code and LiveCodeBench's evaluation metadata.
 
     LiveCodeBench reports code that does not compile as a runtime error, so syntax errors
@@ -94,6 +99,7 @@ def _outcome(*, code: str, passed: bool, metadata: dict) -> str:
 
     Args:
         code: The code extracted from the response.
+        finish_reason: Why generation stopped, `length` when the response hit the output token cap.
         passed: Whether every test passed.
         metadata: The evaluator's metadata for the response, with an `error_code` when a test failed.
 
@@ -103,7 +109,7 @@ def _outcome(*, code: str, passed: bool, metadata: dict) -> str:
     if passed:
         return "passed"
     if not code.strip():
-        return "no_code"
+        return "output_limit" if finish_reason == "length" else "no_code"
     try:
         ast.parse(code)
     except SyntaxError:

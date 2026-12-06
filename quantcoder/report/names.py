@@ -14,6 +14,7 @@ QUANTIZED_METHODS = [
 # The names of the outcomes of a LiveCodeBench response, keyed like `OUTCOMES`.
 OUTCOME_NAMES = {
     "passed": "Pass",
+    "output_limit": "Cut",
     "no_code": "No code",
     "syntax_error": "Syntax",
     "wrong_answer": "Wrong",
