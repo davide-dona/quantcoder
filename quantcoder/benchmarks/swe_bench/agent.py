@@ -121,6 +121,6 @@ def _agent_overrides(
         },
         "environment": {
             "environment_class": "singularity",
-            "exec_args": ["--contain", "--cleanenv"],
+            "exec_args": ["--contain", "--cleanenv", "--no-home"],
         },
     }
