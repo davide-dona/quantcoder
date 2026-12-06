@@ -69,13 +69,11 @@ def grade_patches(
         check=True,
         cwd=work_dir,
     )
-    return _read_patch_grades(
-        work_dir / "logs" / "evaluation" / run_id / "results.json"
-    )
+    return _read_patch_grades(next(work_dir.glob(f"*.{run_id}.json")))
 
 
 def _read_patch_grades(path: pathlib.Path) -> PatchGrades:
-    """Read the grade of every task from the run report the SWE-bench harness writes as `results.json`.
+    """Read the grade of every task from the run report the SWE-bench harness writes as `<model>.<run_id>.json`.
 
     Args:
         path: The report file.

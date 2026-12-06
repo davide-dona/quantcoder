@@ -33,7 +33,7 @@ livecodebench = [
 ]
 swe = [
     "mini-swe-agent==2.4.6",
-    "swebench==5.0.2",
+    "swebench==4.1.0",
 ]
 dev = [
     "ruff>=0.17.6",
