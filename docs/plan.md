@@ -41,6 +41,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 - The BF16 baselines are not uploaded. They load from the official Qwen repos.
 - A variant's branch is its name, built as in Configuration.
 - Uploads run from the machine that quantizes, never from a laptop.
+- Each branch also holds a model card, which names the base model and says what was changed, and the base model's LICENSE, as Apache-2.0 asks of a modified model. The upload stage writes both with the weights. The 18 branches uploaded before that got these two files once from a laptop.
 
 ## Phase 4: Serving
 
