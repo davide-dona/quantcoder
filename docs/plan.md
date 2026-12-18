@@ -6,7 +6,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - RQ1: Are quantized coding models equivalent to their BF16 base on agentic and coding tasks, and at what bit width does that stop holding?
 - RQ2: Under a fixed VRAM budget, does a larger quantized model beat a smaller model at higher precision?
-- RQ3: Beyond accuracy, does quantization change the agentic workflow (actions, tokens generated, repeated actions, malformed tool calls, wall-clock time)?
+- RQ3: Beyond accuracy, does quantization change the agentic workflow (why runs stop, loops, malformed tool calls, and the requests and tokens of submitted runs)?
 
 ## Configuration
 
@@ -81,6 +81,9 @@ The benchmark tools already write everything we need. We only write the parsers 
 
 - LiveCodeBench: pass@k is the main metric. Tokens generated, response length and outcome (wrong answer, runtime error, time limit, syntax error) are secondary.
 - SWE-bench: resolved rate, actions, prompt and completion tokens, malformed tool calls, repeated actions, exit reason and wall-clock time.
+  - RQ3 counts the tasks where a failure happens, as a mean over tasks that end in different ways mostly reflects the mix of endings: the exit reasons, the tasks with a loop, the tasks with a malformed tool call, and the submitted patches that resolve their task.
+  - A run has a loop when at least 10 of its actions are repeated, in total over the run.
+  - Model requests and output tokens are compared with BF16 only over the tasks that both submitted.
   - An action is one executed bash command. A repeated action is a command identical to the one just before it.
   - A malformed tool call is a model response mini-swe-agent cannot parse into at least one valid `bash` tool call.
   - Wall-clock time runs from the start of the task's first model request to the end of its last, as the server logs them. Model time is the sum of the request latencies, and environment time, spent running commands in the task's container, is the rest. Load on the Docker machine then does not count against the model.

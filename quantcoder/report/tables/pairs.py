@@ -11,14 +11,14 @@ _COLUMNS = [
     layout.ColumnGroup(
         header="Memory (GiB)",
         columns=[
-            layout.Column(header="Larger", column="larger_gib", digits=1),
-            layout.Column(header="Smaller", column="smaller_gib", digits=1),
+            layout.ValueColumn(header="Larger", column="larger_gib", digits=1),
+            layout.ValueColumn(header="Smaller", column="smaller_gib", digits=1),
         ],
     ),
     layout.ColumnGroup(
         header="$\\Delta$ accuracy (pp)",
         columns=[
-            layout.Column.percent(
+            layout.ValueColumn.percent(
                 name, f"{benchmark}_accuracy_difference", with_interval=True
             )
             for benchmark, name in names.BENCHMARK_NAMES.items()

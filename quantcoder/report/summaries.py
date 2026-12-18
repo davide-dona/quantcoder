@@ -60,6 +60,24 @@ class Shares:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class Count:
+    """A metric that is the number of units for which a per-unit condition holds.
+
+    Attributes:
+        column: The per-unit condition, true or false. A null unit is not counted.
+        name: The metric's column, such as `num_submitted` for the count of `submitted`.
+    """
+
+    column: str
+    name: str
+
+    @property
+    def summary_columns(self) -> list[str]:
+        """The column this metric adds to the summary."""
+        return [self.name]
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class Flips:
     """Metrics that are the share of units whose verdict flips from the BF16 baseline's, in each direction.
 
@@ -107,7 +125,7 @@ def summarize(
     units: pd.DataFrame,
     *,
     unit_column: str,
-    metrics: list[Mean | Shares | Flips],
+    metrics: list[Mean | Shares | Count | Flips],
     bootstrap: config_schemas.BootstrapConfig,
 ) -> pd.DataFrame:
     """Summarize each variant's per-unit measures into one row of metrics.
@@ -142,6 +160,8 @@ def summarize(
         for metric in metrics:
             if isinstance(metric, Shares):
                 row |= _shares(frame, metric=metric)
+            elif isinstance(metric, Count):
+                row[metric.name] = frame[metric.column].sum()
             elif isinstance(metric, Flips):
                 row |= _flips(
                     frame, metric=metric, baseline=baseline, unit_column=unit_column

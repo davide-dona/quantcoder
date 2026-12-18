@@ -1,3 +1,4 @@
+import abc
 import dataclasses
 import pathlib
 from typing import Self
@@ -13,10 +14,27 @@ _EMPTY = "-"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Column:
-    """One numeric column of a table and how it writes a variant's value."""
+class Column(abc.ABC):
+    """One column of a table and how it writes a variant's cell."""
 
     header: str
+
+    @abc.abstractmethod
+    def cell(self, row: pd.Series) -> str:
+        """Write a variant's cell.
+
+        Args:
+            row: One variant's row of the written frame.
+
+        Returns:
+            str: The cell's LaTeX, `_EMPTY` when there is nothing to write.
+        """
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ValueColumn(Column):
+    """A column that writes one number per variant."""
+
     # The column of the written frame.
     column: str
     digits: int
@@ -64,6 +82,29 @@ class Column:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
+class FractionColumn(Column):
+    """A column that writes one count out of another, such as `16/21`."""
+
+    # The columns of the written frame that hold the two counts.
+    numerator: str
+    denominator: str
+
+    def cell(self, row: pd.Series) -> str:
+        """Write a variant's two counts.
+
+        Args:
+            row: One variant's row of the written frame.
+
+        Returns:
+            str: The cell's LaTeX, `_EMPTY` when the denominator is zero or missing.
+        """
+        numerator, denominator = row[self.numerator], row[self.denominator]
+        if pd.isna(denominator) or denominator == 0:
+            return _EMPTY
+        return f"{_fixed(numerator, digits=0)}/{_fixed(denominator, digits=0)}"
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
 class ColumnGroup:
     """Neighboring columns that sit under one shared header."""
 
@@ -75,7 +116,7 @@ class ColumnGroup:
 class TableLayout:
     """A LaTeX `tabular` of every variant, one block of rows per base model, with the model, precision and method on the left."""
 
-    # The numeric columns, right of the variant's identity, from left to right.
+    # The columns, right of the variant's identity, from left to right.
     columns: list[Column | ColumnGroup]
 
     def write(self, frame: pd.DataFrame, *, path: pathlib.Path) -> None:

@@ -2,75 +2,103 @@ from quantcoder.benchmarks.swe_bench import task_measures
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
-# SWE-bench Verified Mini accuracy, the tasks whose verdict flips from BF16's, and why the agent stopped.
+# SWE-bench Verified Mini accuracy, the tasks whose verdict flips from BF16's, why the agent stopped, and the tasks it submitted with an empty patch.
 SWE_BENCH_TABLE = layout.TableLayout(
     columns=[
-        layout.Column.percent(
+        layout.ValueColumn.percent(
             names.METRIC_NAMES["accuracy"], "accuracy", with_interval=True
         ),
         layout.ColumnGroup(
             header="Flips (\\%)",
             columns=[
-                layout.Column.percent("To fail", "flip_to_fail_rate"),
-                layout.Column.percent("To pass", "flip_to_pass_rate"),
+                layout.ValueColumn.percent("To fail", "flip_to_fail_rate"),
+                layout.ValueColumn.percent("To pass", "flip_to_pass_rate"),
             ],
         ),
         layout.ColumnGroup(
             header="Exit reason (\\%)",
             columns=[
-                layout.Column.percent(
+                layout.ValueColumn.percent(
                     names.EXIT_REASON_NAMES[reason], f"share_exit_reason_{reason}"
                 )
                 for reason in task_measures.EXIT_REASONS
             ],
         ),
+        layout.ValueColumn.percent("Empty submission (\\%)", "empty_submission_rate"),
+    ]
+)
+
+# How the agent's runs fail on SWE-bench Verified Mini: why they stop, what goes wrong on the way, and
+# how many submitted patches resolve their task.
+SWE_BENCH_WORKFLOW_TABLE = layout.TableLayout(
+    columns=[
+        layout.ColumnGroup(
+            header="Exit reason (\\%)",
+            columns=[
+                layout.ValueColumn.percent(
+                    names.EXIT_REASON_NAMES[reason], f"share_exit_reason_{reason}"
+                )
+                for reason in ("submit", "format_errors", "response_timeout")
+            ],
+        ),
+        layout.ColumnGroup(
+            header="Tasks with (\\%)",
+            columns=[
+                layout.ValueColumn.percent("Loop", "loop_rate"),
+                layout.ValueColumn.percent(
+                    "Malformed call", "malformed_tool_call_rate"
+                ),
+            ],
+        ),
+        layout.FractionColumn(
+            header="Resolved / submitted",
+            numerator="num_resolved_submissions",
+            denominator="num_submitted",
+        ),
     ]
 )
 
 
-def _workflow_column(
+def _effort_group(
     header: str, column: str, *, digits: int, factor: float = 1.0
-) -> layout.Column:
-    """Return a column of a per-task mean with its interval.
+) -> layout.ColumnGroup:
+    """Return the columns of a mean over the shared tasks and of its difference to BF16.
 
     Args:
-        header: The column's header.
-        column: The column of the written frame.
+        header: The header over the two columns.
+        column: The column of the written frame that holds the mean.
         digits: The number of decimals.
         factor: The factor the mean is written in.
 
     Returns:
-        layout.Column: The column.
+        layout.ColumnGroup: The two columns.
     """
-    return layout.Column(
+    return layout.ColumnGroup(
         header=header,
-        column=column,
-        digits=digits,
-        factor=factor,
-        with_interval=True,
+        columns=[
+            layout.ValueColumn(
+                header="Mean", column=column, digits=digits, factor=factor
+            ),
+            layout.ValueColumn(
+                header="$\\Delta$ BF16",
+                column=f"{column}_difference",
+                digits=digits,
+                factor=factor,
+                with_interval=True,
+            ),
+        ],
     )
 
 
-# How the agent works on SWE-bench Verified Mini, as means per task over the tasks with a finished
-# trajectory.
-SWE_BENCH_WORKFLOW_TABLE = layout.TableLayout(
+# The effort of the agent on the SWE-bench Verified Mini tasks that both the variant and its BF16 submitted.
+SWE_BENCH_EFFORT_TABLE = layout.TableLayout(
     columns=[
-        _workflow_column("Model requests", "num_model_requests", digits=1),
-        layout.ColumnGroup(
-            header="Tool calls",
-            columns=[
-                _workflow_column("Executed", "num_tool_calls", digits=1),
-                _workflow_column("Malformed", "num_malformed_tool_calls", digits=2),
-                _workflow_column("Repeated", "num_repeated_tool_calls", digits=2),
-            ],
+        layout.ValueColumn(
+            header="Shared tasks", column="num_shared_submissions", digits=0
         ),
-        layout.ColumnGroup(
-            header="Tokens (k)",
-            columns=[
-                _workflow_column("Input", "input_tokens", digits=0, factor=1e-3),
-                _workflow_column("Output", "output_tokens", digits=1, factor=1e-3),
-            ],
+        _effort_group("Model requests", "shared_num_model_requests", digits=1),
+        _effort_group(
+            "Output tokens (k)", "shared_output_tokens", digits=1, factor=1e-3
         ),
-        _workflow_column("Model time (min)", "model_s", digits=1, factor=1 / 60),
     ]
 )

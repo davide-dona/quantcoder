@@ -16,6 +16,8 @@ bootstrap:
 # RQ1: a variant is equivalent to its BF16 when the interval of its accuracy difference lies
 # between minus and plus this margin, a share of problems or tasks.
 equivalence_margin: 0.02
+# RQ3: a run loops when at least this many of its tool calls are identical to the one just before.
+loop_min_repeated_tool_calls: 10
 # RQ2: the pairs close in memory, each compared as the larger model minus the smaller.
 # When both sides are quantized they use the same method.
 rq2_pairs:

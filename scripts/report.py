@@ -18,6 +18,7 @@ class ReportConfig:
     greedy_run_kind: str = omegaconf.MISSING
     bootstrap: config_schemas.BootstrapConfig = omegaconf.MISSING
     equivalence_margin: float = omegaconf.MISSING
+    loop_min_repeated_tool_calls: int = omegaconf.MISSING
     rq2_pairs: list[config_schemas.VariantPairConfig] = omegaconf.MISSING
 
 
@@ -37,7 +38,9 @@ def main(config: ReportConfig) -> None:
         bootstrap=config.bootstrap,
     )
     swe_bench_metrics = report_metrics.swe_bench(
-        output_root=config.output_root, bootstrap=config.bootstrap
+        output_root=config.output_root,
+        loop_min_repeated_tool_calls=config.loop_min_repeated_tool_calls,
+        bootstrap=config.bootstrap,
     )
     directory = pipeline.report_dir(config.output_root)
     directory.mkdir(parents=True, exist_ok=True)
@@ -67,7 +70,7 @@ def main(config: ReportConfig) -> None:
         ),
         path=directory / "table_rq2_pairs.tex",
     )
-    # RQ3: how the agent works on SWE-bench
+    # RQ3: how the agent's runs fail on SWE-bench
     swe_bench.SWE_BENCH_WORKFLOW_TABLE.write(
         swe_bench_metrics, path=directory / "table_rq3_workflow.tex"
     )
@@ -84,6 +87,9 @@ def main(config: ReportConfig) -> None:
     )
     swe_bench.SWE_BENCH_TABLE.write(
         swe_bench_metrics, path=directory / "table_appendix_swe_bench.tex"
+    )
+    swe_bench.SWE_BENCH_EFFORT_TABLE.write(
+        swe_bench_metrics, path=directory / "table_appendix_swe_bench_effort.tex"
     )
     print(f"Report written to {directory}")
 

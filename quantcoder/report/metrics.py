@@ -116,24 +116,33 @@ def livecodebench(
 
 
 def swe_bench(
-    *, output_root: str, bootstrap: config_schemas.BootstrapConfig
+    *,
+    output_root: str,
+    loop_min_repeated_tool_calls: int,
+    bootstrap: config_schemas.BootstrapConfig,
 ) -> pd.DataFrame:
-    """Return each variant's SWE-bench Verified Mini metrics, as means over tasks.
+    """Return each variant's SWE-bench Verified Mini metrics: how often it solves a task, how its runs fail and the effort of the runs it submits.
 
     Args:
         output_root: The directory every stage writes under.
+        loop_min_repeated_tool_calls: The fewest repeated tool calls in a run that count as a loop.
         bootstrap: The resamples of the intervals and of the paired comparisons.
 
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the accuracy,
-            which is the share of all tasks resolved, the share of each exit reason and the mean
-            of each trajectory and request measure over the tasks with a finished trajectory, the
-            interval and difference to BF16 of the accuracy and of every trajectory and
-            request measure, and the share of tasks that flip from BF16's verdict in each
-            direction.
+            which is the share of all tasks resolved, the share of tasks that flip from
+            BF16's verdict in each direction, the share of each exit reason, of runs with a
+            loop, of runs with a malformed tool call and of empty submissions, the number of
+            submissions and of those resolved, and the number of shared submissions, which are
+            the tasks both the variant and its BF16 submitted, with the mean model requests
+            and output tokens over them. The accuracy and the two means have their interval
+            and difference to BF16.
     """
-    tasks = pipeline.SWE_BENCH_GRADE.collect(
-        output_root=output_root, table=task_measures.TaskMeasures
+    tasks = _with_run_conditions(
+        pipeline.SWE_BENCH_GRADE.collect(
+            output_root=output_root, table=task_measures.TaskMeasures
+        ),
+        loop_min_repeated_tool_calls=loop_min_repeated_tool_calls,
     )
     return summaries.summarize(
         tasks,
@@ -144,21 +153,53 @@ def swe_bench(
             summaries.Shares(
                 column="exit_reason", categories=task_measures.EXIT_REASONS
             ),
-            *(
-                summaries.Mean(column, compared=True)
-                for column in (
-                    "num_tool_calls",
-                    "num_malformed_tool_calls",
-                    "num_repeated_tool_calls",
-                    "num_model_requests",
-                    "input_tokens",
-                    "output_tokens",
-                    "wall_clock_s",
-                    "model_s",
-                )
+            summaries.Mean(column="has_loop", name="loop_rate"),
+            summaries.Mean(
+                column="has_malformed_tool_call", name="malformed_tool_call_rate"
             ),
+            summaries.Mean(column="empty_submission", name="empty_submission_rate"),
+            summaries.Count(column="submitted", name="num_submitted"),
+            summaries.Count(
+                column="resolved_submission", name="num_resolved_submissions"
+            ),
+            summaries.Count(column="shared_submission", name="num_shared_submissions"),
+            summaries.Mean("shared_num_model_requests", compared=True),
+            summaries.Mean("shared_output_tokens", compared=True),
         ],
         bootstrap=bootstrap,
+    )
+
+
+def _with_run_conditions(
+    tasks: pd.DataFrame, *, loop_min_repeated_tool_calls: int
+) -> pd.DataFrame:
+    """Add to each task what happened in its run, and its effort when the run compares with BF16's.
+
+    Args:
+        tasks: One row per variant and task, with the identity columns and the task measures.
+        loop_min_repeated_tool_calls: The fewest repeated tool calls in a run that count as a loop.
+
+    Returns:
+        pd.DataFrame: The same rows with the conditions `has_loop`, `has_malformed_tool_call`,
+            `submitted`, `resolved_submission`, `empty_submission` and `shared_submission`,
+            and with `shared_num_model_requests` and `shared_output_tokens`, null unless the
+            submission is shared. A BF16 run shares every submission with itself.
+    """
+    submitted = tasks["exit_reason"].eq("submit").fillna(False).astype(bool)
+    baseline_submissions = tasks.loc[
+        submitted & tasks["is_baseline"], ["base_model", "instance_id"]
+    ]
+    task_keys = pd.MultiIndex.from_frame(tasks[["base_model", "instance_id"]])
+    shared = submitted & task_keys.isin(pd.MultiIndex.from_frame(baseline_submissions))
+    return tasks.assign(
+        has_loop=tasks["num_repeated_tool_calls"] >= loop_min_repeated_tool_calls,
+        has_malformed_tool_call=tasks["num_malformed_tool_calls"] > 0,
+        submitted=submitted,
+        resolved_submission=submitted & tasks["resolved"],
+        empty_submission=submitted & (tasks["outcome"] == "empty_patch"),
+        shared_submission=shared,
+        shared_num_model_requests=tasks["num_model_requests"].where(shared),
+        shared_output_tokens=tasks["output_tokens"].where(shared),
     )
 
 
