@@ -31,7 +31,7 @@ SWE_BENCH_TABLE = layout.TableLayout(
 def _workflow_column(
     header: str, column: str, *, digits: int, factor: float = 1.0
 ) -> layout.Column:
-    """Return a column of a per-task mean with its interval, in bold where it differs from BF16.
+    """Return a column of a per-task mean with its interval.
 
     Args:
         header: The column's header.
@@ -48,7 +48,6 @@ def _workflow_column(
         digits=digits,
         factor=factor,
         with_interval=True,
-        bold_if_different=True,
     )
 
 

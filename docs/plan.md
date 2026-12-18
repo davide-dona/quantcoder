@@ -6,7 +6,7 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - RQ1: Are quantized coding models equivalent to their BF16 base on agentic and coding tasks, and at what bit width does that stop holding?
 - RQ2: Under a fixed VRAM budget, does a larger quantized model beat a smaller model at higher precision?
-- RQ3: Beyond accuracy, does quantization change the agentic workflow (tool calls, output tokens, repeated tool calls, malformed tool calls, model time)?
+- RQ3: Beyond accuracy, does quantization change the agentic workflow (actions, tokens generated, repeated actions, malformed tool calls, wall-clock time)?
 
 ## Configuration
 
@@ -56,14 +56,14 @@ Trying GPTQ and AWQ quantization on Qwen models to see how much of their coding 
 
 - LiveCodeBench's own prompt, code extraction and tests, code generation scenario, on `release_v6`. The requests go through our own client, one request per response, so that each request carries the full sampling settings and returns its token count.
 - Each problem is a single turn with no tools, so the runs give code and token counts but no tool calls.
-- pass@k: 10 responses per problem, reporting pass@1, pass@5 and pass@10 with the unbiased estimator.
+- pass@k: 10 responses per problem, reporting pass@1 and pass@5 with the unbiased estimator.
 - Limitation: pretraining leak. The last release, release_v6, holds problems up to April 2025 and was last updated in June 2025, while Qwen3.5 came out in February 2026. Every variant is compared with its own BF16 version, so the leak affects all variants of a model alike; the paper states it as a limitation.
 
 ### SWE-bench with mini-swe-agent
 
 - mini-swe-agent v2 is the agent harness, set up as on the SWE-bench Bash Only leaderboard: its shipped `swebench.yaml`, one `bash` tool called through function calling, and greedy decoding. Malformed tool calls can then be counted. The SWE-bench harness judges whether each patch resolves its issue, as it does for the leaderboard.
-- SWE-bench Verified Mini, the 50-task subset of SWE-bench Verified (Django and Sphinx), one greedy run per variant. That run gives both the accuracy and the flips.
-- As on the leaderboard, each task gets at most 250 model requests and each command at most 60 seconds. No request has an output cap, so a response may fill what is left of the context. LiteLLM cannot price a local model, so the cost limit never triggers.
+- SWE-bench Verified Mini, the 50-task subset of SWE-bench Verified (Django and Sphinx), one greedy run per variant. That run gives both the resolved rate and the flips.
+- As on the leaderboard, each task gets at most 250 model calls and each command at most 60 seconds. No call has an output cap, so a response may fill what is left of the context. LiteLLM cannot price a local model, so the cost limit never triggers.
 - A task that ends on a limit or an error submits no patch, and the harness counts it as unresolved.
 - mini-swe-agent and the harness need Docker but no GPU. They run on a separate machine that reaches the vLLM server through an SSH tunnel; which machine is still open.
 
@@ -79,12 +79,11 @@ The benchmark tools already write everything we need. We only write the parsers 
 
 ## Phase 7: Metrics
 
-- Accuracy is the main metric of both benchmarks: pass@1 on LiveCodeBench, and the share of resolved tasks on SWE-bench.
-- LiveCodeBench: pass@5 and pass@10, output tokens, response length and the kind of error (output limit, no code, syntax error, wrong answer, runtime error, time limit) are secondary. A response whose test runner failed counts as incorrect and has no kind of error.
-- SWE-bench: tool calls, model requests, malformed tool calls, repeated tool calls, input and output tokens, model time and exit reason are secondary.
-  - A tool call is one executed bash command. A repeated tool call is a command identical to the one just before it.
+- LiveCodeBench: pass@k is the main metric. Tokens generated, response length and outcome (wrong answer, runtime error, time limit, syntax error) are secondary.
+- SWE-bench: resolved rate, actions, prompt and completion tokens, malformed tool calls, repeated actions, exit reason and wall-clock time.
+  - An action is one executed bash command. A repeated action is a command identical to the one just before it.
   - A malformed tool call is a model response mini-swe-agent cannot parse into at least one valid `bash` tool call.
-  - Model time is the sum of the latencies of the task's requests, as the server logs them. Time spent running commands in the task's container is not part of it, so load on that machine does not count against the model.
+  - Wall-clock time runs from the start of the task's first model request to the end of its last, as the server logs them. Model time is the sum of the request latencies, and environment time, spent running commands in the task's container, is the rest. Load on the Docker machine then does not count against the model.
 - Flips, on both benchmarks against the model's own BF16 version: the share of problems that change from correct to incorrect or from incorrect to correct. They come from one extra greedy run (temperature 0) per variant, separate from the sampled pass@k runs.
 - KL divergence against the model's own BF16 version, on a fixed code text that is the same for every variant, computed exactly over the full vocabulary offline with HF transformers. Both models read the same text, as in the fixed-text setup of Dutta et al.
   - The text is a set of held-out Magicoder OSS-Instruct samples, the same dataset as the calibration set, with none of the calibration samples in it.

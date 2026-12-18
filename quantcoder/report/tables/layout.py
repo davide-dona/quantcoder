@@ -24,9 +24,6 @@ class Column:
     factor: float = 1.0
     # Whether the cell adds the half-width of the interval in `<column>_low` and `<column>_high`.
     with_interval: bool = False
-    # Whether the cell is bold when the interval of the paired difference to BF16, in
-    # `<column>_difference_low` and `<column>_difference_high`, excludes zero.
-    bold_if_different: bool = False
 
     @classmethod
     def percent(cls, header: str, column: str, *, with_interval: bool = False) -> Self:
@@ -49,7 +46,7 @@ class Column:
         )
 
     def cell(self, row: pd.Series) -> str:
-        """Write a variant's value, with the half-width of its interval and in bold when the column asks for them.
+        """Write a variant's value, with the half-width of its interval when the column has one.
 
         Args:
             row: One variant's row of the written frame.
@@ -63,12 +60,6 @@ class Column:
             if pd.notna(low):
                 half_width = (high - low) / 2 * self.factor
                 cell += rf" $\pm$ {_fixed(half_width, digits=self.digits)}"
-        if self.bold_if_different and (
-            row[f"{self.column}_difference_low"] > 0
-            or row[f"{self.column}_difference_high"] < 0
-        ):
-            # The paper defines `\significant` next to its other cell marks.
-            cell = rf"\significant{{{cell}}}"
         return cell
 
 
