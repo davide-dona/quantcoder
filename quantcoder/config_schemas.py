@@ -101,7 +101,7 @@ class SweBenchTasksConfig:
 @dataclasses.dataclass
 class AgentConfig:
     base_config: str = omegaconf.MISSING
-    call_limit: int = omegaconf.MISSING
+    request_limit: int = omegaconf.MISSING
     num_workers: int = omegaconf.MISSING
 
 

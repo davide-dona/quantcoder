@@ -71,9 +71,10 @@ def livecodebench(
         bootstrap: The resamples of the intervals and of the paired comparisons.
 
     Returns:
-        pd.DataFrame: One row per variant, with the identity columns, the mean pass@k,
-            completion tokens, output characters and share of each outcome, the interval
-            and difference to BF16 of pass@1, and the share of problems that flip from BF16's
+        pd.DataFrame: One row per variant, with the identity columns, the accuracy, which
+            is the mean pass@1, the mean of every other pass@k, output tokens, output
+            characters and share of each outcome, the interval and difference to BF16 of the
+            accuracy and of every pass@k, and the share of problems that flip from BF16's
             greedy verdict in each direction. A variant with only one kind of run has nulls
             for the other's metrics.
     """
@@ -84,13 +85,13 @@ def livecodebench(
         problems[problems["run_kind"] == sampled_run_kind],
         unit_column="question_id",
         metrics=[
-            summaries.Mean(column="pass@1", compared=True),
+            summaries.Mean(column="pass@1", name="accuracy", compared=True),
             *(
-                summaries.Mean(f"pass@{k}")
+                summaries.Mean(column=f"pass@{k}", compared=True)
                 for k in problem_measures.PASS_AT_KS
                 if k != 1
             ),
-            summaries.Mean("completion_tokens"),
+            summaries.Mean("output_tokens"),
             summaries.Mean("output_chars"),
             *(
                 summaries.Mean(f"share_outcome_{outcome}")
@@ -124,10 +125,10 @@ def swe_bench(
         bootstrap: The resamples of the intervals and of the paired comparisons.
 
     Returns:
-        pd.DataFrame: One row per variant, with the identity columns, the resolved and
-            submitted rates over all tasks, the share of each exit reason and the mean of
-            each trajectory and request measure over the tasks with a finished trajectory, the
-            interval and difference to BF16 of the resolved rate and of every trajectory and
+        pd.DataFrame: One row per variant, with the identity columns, the accuracy,
+            which is the share of all tasks resolved, the share of each exit reason and the mean
+            of each trajectory and request measure over the tasks with a finished trajectory, the
+            interval and difference to BF16 of the accuracy and of every trajectory and
             request measure, and the share of tasks that flip from BF16's verdict in each
             direction.
     """
@@ -138,23 +139,21 @@ def swe_bench(
         tasks,
         unit_column="instance_id",
         metrics=[
-            summaries.Mean(column="resolved", name="resolved_rate", compared=True),
+            summaries.Mean(column="resolved", name="accuracy", compared=True),
             summaries.Flips("resolved"),
-            summaries.Mean(column="submitted", name="submitted_rate"),
             summaries.Shares(
                 column="exit_reason", categories=task_measures.EXIT_REASONS
             ),
             *(
                 summaries.Mean(column, compared=True)
                 for column in (
-                    "num_actions",
+                    "num_tool_calls",
                     "num_malformed_tool_calls",
-                    "num_repeated_actions",
-                    "num_api_calls",
-                    "prompt_tokens",
-                    "completion_tokens",
+                    "num_repeated_tool_calls",
+                    "num_model_requests",
+                    "input_tokens",
+                    "output_tokens",
                     "wall_clock_s",
-                    "environment_s",
                     "model_s",
                 )
             ),
@@ -170,7 +169,7 @@ def pair_comparisons(
     pairs: list[config_schemas.VariantPairConfig],
     bootstrap: config_schemas.BootstrapConfig,
 ) -> pd.DataFrame:
-    """Return each pair's memory and paired score differences, as the larger model minus the smaller.
+    """Return each pair's memory and paired accuracy differences, as the larger model minus the smaller.
 
     Args:
         output_root: The directory every stage writes under.
@@ -180,7 +179,7 @@ def pair_comparisons(
 
     Returns:
         pd.DataFrame: One row per pair, in order, with the variant names `larger` and
-            `smaller`, `pass@1_difference` and `resolved_rate_difference`, each with its
+            `smaller`, `livecodebench_accuracy_difference` and `swe_bench_accuracy_difference`, each with its
             `_low` and `_high` bounds, then each side's identity columns and memory in GiB,
             prefixed `larger_` and `smaller_`. A value is null while a variant it needs has
             no results.
@@ -205,13 +204,15 @@ def pair_comparisons(
         pairs=pairs,
         bootstrap=bootstrap,
     )
-    # Name each benchmark's difference after its score, as in the per-variant summaries
+    # Name each difference after its benchmark, as both are of the accuracy
     frame = livecodebench.rename(
-        columns=lambda column: column.replace("difference", "pass@1_difference")
+        columns=lambda column: column.replace(
+            "difference", "livecodebench_accuracy_difference"
+        )
     ).merge(
         swe_bench.rename(
             columns=lambda column: column.replace(
-                "difference", "resolved_rate_difference"
+                "difference", "swe_bench_accuracy_difference"
             )
         ),
         on=["larger", "smaller"],

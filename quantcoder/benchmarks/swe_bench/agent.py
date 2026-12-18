@@ -105,10 +105,10 @@ def _agent_overrides(
 
     Each task runs in a Singularity sandbox without `--fakeroot`, as on Leonardo, where the agent runs.
     The model is called through LiteLLM's `hosted_vllm` provider. LiteLLM cannot price a
-    local model, so cost tracking ignores it, the cost limit never triggers and the call limit bounds each task.
+    local model, so cost tracking ignores it, the cost limit never triggers and the request limit bounds each task.
     """
     return {
-        "agent": {"step_limit": agent.call_limit},
+        "agent": {"step_limit": agent.request_limit},
         "model": {
             "model_name": f"hosted_vllm/{served_model_name}",
             "model_kwargs": {

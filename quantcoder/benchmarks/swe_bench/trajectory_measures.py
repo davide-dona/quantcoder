@@ -15,12 +15,12 @@ class TrajectoryMeasures(tables.ParquetTable):
         "instance_id": "string",
         "prompt_key": "string",  # ties the task to its requests in the server's request log
         "exit_status": "string",
-        "submitted": "bool",  # whether the agent left a non-empty patch
-        "num_actions": "int64",  # actions the agent executed in the environment
+        "num_tool_calls": "int64",  # bash commands the agent executed in the environment
         "num_malformed_tool_calls": "int64",  # model responses mini-swe-agent could not parse into at least one valid tool call
-        # executed actions identical to the action just before
-        "num_repeated_actions": "int64",
-        "num_api_calls": "int64",
+        # executed tool calls identical to the tool call just before
+        "num_repeated_tool_calls": "int64",
+        # requests to the model, those answered with a malformed tool call included
+        "num_model_requests": "int64",
     }
 
 
@@ -72,7 +72,7 @@ def _measure_trajectory(
 
     mini-swe-agent keeps a model response only when it parses into at least one valid tool
     call. Otherwise it appends a message flagged as a format error, before asking the model
-    again. Every tool call of a kept response is an action executed in the environment.
+    again. Every tool call of a kept response is executed in the environment.
 
     Args:
         trajectory: The content of the task's `.traj.json` file.
@@ -83,25 +83,24 @@ def _measure_trajectory(
     """
     info = trajectory["info"]
     messages = trajectory["messages"]
-    actions = [
-        action["command"]
+    tool_calls = [
+        tool_call["command"]
         for message in messages
         if message["role"] == "assistant"
-        for action in message.get("extra", {}).get("actions", [])
+        for tool_call in message.get("extra", {}).get("actions", [])
     ]
     return {
         "instance_id": instance_id,
         "prompt_key": request_log.prompt_key(messages),
         "exit_status": info["exit_status"],
-        "submitted": bool(info.get("submission")),
-        "num_actions": len(actions),
+        "num_tool_calls": len(tool_calls),
         "num_malformed_tool_calls": sum(
             message.get("extra", {}).get("interrupt_type") == "FormatError"
             for message in messages
         ),
-        "num_repeated_actions": sum(
+        "num_repeated_tool_calls": sum(
             previous == current
-            for previous, current in zip(actions, actions[1:], strict=False)
+            for previous, current in zip(tool_calls, tool_calls[1:], strict=False)
         ),
-        "num_api_calls": info["model_stats"]["api_calls"],
+        "num_model_requests": info["model_stats"]["api_calls"],
     }

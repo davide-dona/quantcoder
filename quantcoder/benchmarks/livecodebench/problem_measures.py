@@ -11,14 +11,15 @@ if TYPE_CHECKING:
     from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
 
 # The k of each pass@k reported.
-PASS_AT_KS = (1, 5)
+PASS_AT_KS = (1, 5, 10)
 
 
 class ProblemMeasures(tables.ParquetTable):
     """One row per LiveCodeBench problem of one run: its pass@k and how its responses look and fail.
 
     Every measure is of the problem's own responses, so a mean over problems weighs every
-    problem alike. Shares are fractions.
+    problem alike. Shares are fractions. A response without an outcome counts in no outcome
+    share, so the shares of its problem sum to less than one.
     """
 
     FILE_NAME = "problem_measures.parquet"
@@ -27,7 +28,7 @@ class ProblemMeasures(tables.ParquetTable):
         "num_responses": "int64",
         "num_passed": "int64",
         **{f"pass@{k}": "float64" for k in PASS_AT_KS},
-        "completion_tokens": "float64",  # mean over the problem's responses
+        "output_tokens": "float64",  # mean over the problem's responses
         "output_chars": "float64",  # mean over the problem's responses
         **{
             f"share_outcome_{outcome}": "float64"
@@ -69,7 +70,7 @@ class ProblemMeasures(tables.ParquetTable):
             .agg(
                 num_responses=("passed", "size"),
                 num_passed=("passed", "sum"),
-                completion_tokens=("completion_tokens", "mean"),
+                output_tokens=("completion_tokens", "mean"),
                 output_chars=("output_chars", "mean"),
                 **{
                     f"share_outcome_{outcome}": (f"share_outcome_{outcome}", "mean")

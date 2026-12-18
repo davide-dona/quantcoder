@@ -6,7 +6,7 @@ from quantcoder import model_variants
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
-# Each pair's weight memory, then its paired score differences, the larger model minus the smaller.
+# Each pair's memory, then its paired accuracy differences, the larger model minus the smaller.
 _COLUMNS = [
     layout.ColumnGroup(
         header="Memory (GiB)",
@@ -16,12 +16,12 @@ _COLUMNS = [
         ],
     ),
     layout.ColumnGroup(
-        header="$\\Delta$ (pp)",
+        header="$\\Delta$ accuracy (pp)",
         columns=[
-            layout.Column.percent("pass@1", "pass@1_difference", with_interval=True),
             layout.Column.percent(
-                "Resolved", "resolved_rate_difference", with_interval=True
-            ),
+                name, f"{benchmark}_accuracy_difference", with_interval=True
+            )
+            for benchmark, name in names.BENCHMARK_NAMES.items()
         ],
     ),
 ]

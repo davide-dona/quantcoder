@@ -13,5 +13,5 @@ defaults:
 agent:
   # mini-swe-agent's shipped SWE-bench config, as on the Bash Only leaderboard.
   base_config: swebench.yaml
-  call_limit: 250
+  request_limit: 250
   num_workers: 8

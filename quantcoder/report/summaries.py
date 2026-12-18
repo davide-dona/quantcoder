@@ -13,7 +13,7 @@ class Mean:
 
     Attributes:
         column: The per-unit column averaged. A null unit is left out of the mean.
-        name: The metric's column, such as `resolved_rate` for the mean of `resolved`, or
+        name: The metric's column, such as `accuracy` for the mean of `resolved`, or
             None to keep `column`.
         compared: Whether the summary adds the bootstrap interval of the mean in
             `<name>_low` and `<name>_high`, and the paired difference to the BF16 baseline in

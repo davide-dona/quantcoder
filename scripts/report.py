@@ -71,9 +71,6 @@ def main(config: ReportConfig) -> None:
     swe_bench.SWE_BENCH_WORKFLOW_TABLE.write(
         swe_bench_metrics, path=directory / "table_rq3_workflow.tex"
     )
-    swe_bench.SWE_BENCH_WORKFLOW_DIFFERENCE_TABLE.write(
-        swe_bench_metrics, path=directory / "table_rq3_workflow_difference.tex"
-    )
     # Appendix
     fidelity.FIDELITY_TABLE.write(
         fidelity_metrics, path=directory / "table_appendix_fidelity.tex"
@@ -81,9 +78,9 @@ def main(config: ReportConfig) -> None:
     livecodebench.LIVECODEBENCH_TABLE.write(
         livecodebench_metrics, path=directory / "table_appendix_livecodebench.tex"
     )
-    livecodebench.LIVECODEBENCH_OUTCOMES_TABLE.write(
+    livecodebench.LIVECODEBENCH_ERRORS_TABLE.write(
         livecodebench_metrics,
-        path=directory / "table_appendix_livecodebench_outcomes.tex",
+        path=directory / "table_appendix_livecodebench_errors.tex",
     )
     swe_bench.SWE_BENCH_TABLE.write(
         swe_bench_metrics, path=directory / "table_appendix_swe_bench.tex"

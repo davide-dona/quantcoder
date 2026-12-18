@@ -11,24 +11,34 @@ METHOD_NAMES = {model_variants.BASELINE_METHOD: "BF16", "gptq": "GPTQ", "awq": "
 QUANTIZED_METHODS = [
     method for method in METHOD_NAMES if method != model_variants.BASELINE_METHOD
 ]
-# The names of the outcomes of a LiveCodeBench response, keyed like `OUTCOMES`.
-OUTCOME_NAMES = {
-    "passed": "Pass",
-    "output_limit": "Cut",
+# The names of the benchmarks.
+BENCHMARK_NAMES = {
+    "livecodebench": "LiveCodeBench",
+    "swe_bench": "SWE-bench Verified",
+}
+# The names of the metrics that both tables and figures show, keyed by their column.
+METRIC_NAMES = {
+    "accuracy": "Accuracy",
+    "perplexity": "Perplexity",
+    "kl_divergence": "KL divergence",
+    "token_flip_rate": "Token flip rate",
+}
+# The names of the errors of a LiveCodeBench response, keyed like `OUTCOMES` without `passed`.
+ERROR_NAMES = {
+    "output_limit": "Output limit",
     "no_code": "No code",
-    "syntax_error": "Syntax",
-    "wrong_answer": "Wrong",
-    "runtime_error": "Runtime",
-    "time_limit": "Timeout",
-    "runner_error": "Runner",
+    "syntax_error": "Syntax error",
+    "wrong_answer": "Wrong answer",
+    "runtime_error": "Runtime error",
+    "time_limit": "Time limit",
 }
 # The names of the reasons the SWE-bench agent stopped, keyed like `EXIT_REASONS`.
 EXIT_REASON_NAMES = {
     "submit": "Submit",
-    "call_limit": "Call limit",
-    "context_limit": "Context",
-    "format_errors": "Format",
-    "error": "Error",
+    "request_limit": "Request limit",
+    "context_limit": "Context limit",
+    "format_errors": "Format errors",
+    "response_timeout": "Response timeout",
     "other": "Other",
 }
 

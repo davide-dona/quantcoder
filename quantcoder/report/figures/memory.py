@@ -16,12 +16,8 @@ _BASELINE_MARKER = "*"
 class _Panel:
     """One benchmark's panel."""
 
-    # One row per variant, with the identity columns and `column`.
+    # One row per variant, with the identity columns, `accuracy` and its interval.
     frame: pd.DataFrame
-    # The score drawn, a share drawn in percent with the interval in `<column>_low` and
-    # `<column>_high`.
-    column: str
-    label: str
     title: str
 
 
@@ -32,29 +28,25 @@ def plot_scores_against_memory(
     swe_bench: pd.DataFrame,
     path: pathlib.Path,
 ) -> None:
-    """Draw each benchmark score, with its interval, against the memory a variant needs.
+    """Draw the accuracy on each benchmark, with its interval, against the memory a variant needs.
 
     One panel per benchmark. Each base model has one color and, per quantization method, one
     line from its fewest bits to its BF16 baseline.
 
     Args:
         memory: Every served variant's memory metrics.
-        livecodebench: Every variant's LiveCodeBench metrics, with the interval of pass@1.
-        swe_bench: Every variant's SWE-bench metrics, with the interval of the resolved rate.
+        livecodebench: Every variant's LiveCodeBench metrics, with the interval of the accuracy.
+        swe_bench: Every variant's SWE-bench metrics, with the interval of the accuracy.
         path: The `.pdf` file written.
     """
     panels = [
         _Panel(
             frame=livecodebench,
-            column="pass@1",
-            label="pass@1 (%)",
-            title="LiveCodeBench",
+            title=names.BENCHMARK_NAMES["livecodebench"],
         ),
         _Panel(
             frame=swe_bench,
-            column="resolved_rate",
-            label="Resolved (%)",
-            title="SWE-bench Verified Mini",
+            title=names.BENCHMARK_NAMES["swe_bench"],
         ),
     ]
     with style.paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
@@ -69,15 +61,14 @@ def plot_scores_against_memory(
                 _draw_model(
                     axis,
                     rows=frame[frame["base_model"] == base_model],
-                    column=panel.column,
                     color=style.MODEL_COLORS[base_model],
                 )
             axis.set_title(panel.title)
-            axis.set_ylabel(panel.label)
             # Every panel spans every served variant, so the panels share one x range.
             _set_memory_axis(axis, memory_gib=memory["full_context_request_gib"])
             style.style_axis(axis)
         figure.supxlabel("Memory (GiB)")
+        figure.supylabel(f"{names.METRIC_NAMES['accuracy']} (%)")
         baseline_handle = plt.Line2D(
             [],
             [],
@@ -99,22 +90,21 @@ def plot_scores_against_memory(
         figure.legend(handles=handles, loc="outside upper center", ncol=len(handles))
 
 
-def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) -> None:
+def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, color: str) -> None:
     """Draw one base model: the intervals, a line per quantization method that ends at the baseline, then the baseline on top.
 
     Args:
         axis: The panel drawn on.
         rows: The base model's variants.
-        column: The score drawn, a share.
         color: The base model's color.
     """
     baseline = rows[rows["is_baseline"]]
     style.draw_interval(
         axis,
         x=rows["full_context_request_gib"],
-        value=rows[column] * 100,
-        low=rows[f"{column}_low"] * 100,
-        high=rows[f"{column}_high"] * 100,
+        value=rows["accuracy"] * 100,
+        low=rows["accuracy_low"] * 100,
+        high=rows["accuracy_high"] * 100,
         color=color,
         zorder=1,
     )
@@ -125,7 +115,7 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) 
         line = pd.concat([variants, baseline])
         axis.plot(
             line["full_context_request_gib"],
-            line[column] * 100,
+            line["accuracy"] * 100,
             color=color,
             linewidth=1.1,
             linestyle=style.METHOD_STYLES[method].linestyle,
@@ -133,13 +123,13 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, column: str, color: str) 
         )
         axis.scatter(
             variants["full_context_request_gib"],
-            variants[column] * 100,
+            variants["accuracy"] * 100,
             zorder=3,
             **style.METHOD_STYLES[method].scatter_style(color=color, size=14),
         )
     axis.scatter(
         baseline["full_context_request_gib"],
-        baseline[column] * 100,
+        baseline["accuracy"] * 100,
         color=color,
         marker=_BASELINE_MARKER,
         s=55,

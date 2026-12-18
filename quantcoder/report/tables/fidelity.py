@@ -1,10 +1,18 @@
+from quantcoder.report import names
 from quantcoder.report.tables import layout
 
-# Fidelity to BF16 on the held-out code text.
+# Fidelity to BF16 on the held-out code text, with the KL divergence in thousandths of a nat.
 FIDELITY_TABLE = layout.TableLayout(
     columns=[
-        layout.Column(header="PPL", column="perplexity", digits=3),
-        layout.Column(header="KL", column="kl_divergence", digits=4),
-        layout.Column.percent("Token flips", "token_flip_rate"),
+        layout.Column(
+            header=names.METRIC_NAMES["perplexity"], column="perplexity", digits=3
+        ),
+        layout.Column(
+            header=names.METRIC_NAMES["kl_divergence"],
+            column="kl_divergence",
+            digits=1,
+            factor=1e3,
+        ),
+        layout.Column.percent(names.METRIC_NAMES["token_flip_rate"], "token_flip_rate"),
     ]
 )

@@ -20,7 +20,6 @@ OUTCOMES = (
     "wrong_answer",
     "runtime_error",
     "time_limit",
-    "runner_error",
 )
 
 
@@ -31,7 +30,7 @@ class ResponseGrades(tables.ParquetTable):
     COLUMNS = {
         "question_id": "string",
         "response_index": "int64",
-        "outcome": "string",  # one of `OUTCOMES`
+        "outcome": "string",  # one of `OUTCOMES`, or null when the test runner itself failed
         "passed": "bool",
     }
 
@@ -91,7 +90,9 @@ def grade_responses(
     return ResponseGrades(grades)
 
 
-def _outcome(*, code: str, finish_reason: str, passed: bool, metadata: dict) -> str:
+def _outcome(
+    *, code: str, finish_reason: str, passed: bool, metadata: dict
+) -> str | None:
     """Name how a response did, from its code and LiveCodeBench's evaluation metadata.
 
     LiveCodeBench reports code that does not compile as a runtime error, so syntax errors
@@ -104,7 +105,8 @@ def _outcome(*, code: str, finish_reason: str, passed: bool, metadata: dict) -> 
         metadata: The evaluator's metadata for the response, with an `error_code` when a test failed.
 
     Returns:
-        str: One of `OUTCOMES`.
+        str | None: One of `OUTCOMES`, or None when the test runner itself failed, which says
+            nothing about the code.
     """
     if passed:
         return "passed"
@@ -120,6 +122,6 @@ def _outcome(*, code: str, finish_reason: str, passed: bool, metadata: dict) -> 
         -2: "wrong_answer",
         -3: "time_limit",
         -4: "runtime_error",
-        -5: "runner_error",
+        -5: None,
     }
     return error_codes.get(metadata.get("error_code"), "wrong_answer")

@@ -4,15 +4,15 @@ from quantcoder import tables
 from quantcoder.benchmarks.swe_bench import patch_grades, trajectory_measures
 from quantcoder.serving import request_log
 
-# Why the agent stopped on a task: it submitted, it hit the per-task call limit or the
+# Why the agent stopped on a task: it submitted, it hit the per-task request limit or the
 # context window, its responses failed too many times in a row to make a valid tool call,
-# or an error stopped it.
+# the model took too long to finish one response, or anything else.
 EXIT_REASONS = (
     "submit",
-    "call_limit",
+    "request_limit",
     "context_limit",
     "format_errors",
-    "error",
+    "response_timeout",
     "other",
 )
 
@@ -20,8 +20,8 @@ EXIT_REASONS = (
 class TaskMeasures(tables.ParquetTable):
     """One row per SWE-bench task of one variant: the grade of its patch and how the agent worked.
 
-    A task the agent has no finished trajectory for counts as not submitted, and has null
-    trajectory measures, exit reason and request measures. Tokens and model time are summed over
+    A task the agent has no finished trajectory for has null trajectory measures, exit reason
+    and request measures. Tokens and model time are summed over
     the task's requests as the server logged them, and wall-clock time runs from the start of
     the first request to the end of the last.
     """
@@ -29,19 +29,17 @@ class TaskMeasures(tables.ParquetTable):
     FILE_NAME = "task_measures.parquet"
     COLUMNS = {
         **patch_grades.PatchGrades.COLUMNS,
-        "submitted": "bool",  # whether the agent left a non-empty patch
         # Nullable, as a task with no finished trajectory has none of them
         **{
             column: {"int64": "Int64", "float64": "Float64"}.get(dtype, dtype)
             for column, dtype in trajectory_measures.TrajectoryMeasures.COLUMNS.items()
-            if column not in ("instance_id", "prompt_key", "submitted")
+            if column not in ("instance_id", "prompt_key")
         },
         "exit_reason": "string",  # one of `EXIT_REASONS`
-        "prompt_tokens": "Int64",
-        "completion_tokens": "Int64",
+        "input_tokens": "Int64",
+        "output_tokens": "Int64",
         "model_s": "Float64",
         "wall_clock_s": "Float64",
-        "environment_s": "Float64",  # wall-clock time outside the requests, spent running actions in the task's container
     }
 
     @classmethod
@@ -69,8 +67,8 @@ class TaskMeasures(tables.ParquetTable):
             )
             .groupby("prompt_key")
             .agg(
-                prompt_tokens=("prompt_tokens", "sum"),
-                completion_tokens=("completion_tokens", "sum"),
+                input_tokens=("prompt_tokens", "sum"),
+                output_tokens=("completion_tokens", "sum"),
                 model_s=("latency_s", "sum"),
                 start_time=("start_time", "min"),
                 end_time=("end_time", "max"),
@@ -80,13 +78,9 @@ class TaskMeasures(tables.ParquetTable):
         per_task_requests["wall_clock_s"] = (
             per_task_requests["end_time"] - per_task_requests["start_time"]
         )
-        per_task_requests["environment_s"] = (
-            per_task_requests["wall_clock_s"] - per_task_requests["model_s"]
-        )
         tasks = grades.frame.merge(
             trajectories.frame, on="instance_id", how="left"
         ).merge(per_task_requests, on="prompt_key", how="left")
-        tasks["submitted"] = tasks["submitted"].astype("boolean").fillna(False)
         tasks["exit_reason"] = tasks["exit_status"].map(exit_reason, na_action="ignore")
         return cls(tasks)
 
@@ -106,26 +100,15 @@ def exit_reason(exit_status: str) -> str:
     match exit_status:
         case "Submitted":
             return "submit"
-        # The per-task call limit, as the cost limit never triggers on a local model
+        # The per-task request limit, as the cost limit never triggers on a local model
         case "LimitsExceeded":
-            return "call_limit"
+            return "request_limit"
         case "ContextWindowExceededError":
             return "context_limit"
         case "RepeatedFormatError":
             return "format_errors"
-        # LiteLLM's errors on a model call, and the container's on starting or running a command
-        case (
-            "APIConnectionError"
-            | "APIError"
-            | "BadRequestError"
-            | "InternalServerError"
-            | "ServiceUnavailableError"
-            | "Timeout"
-            | "CalledProcessError"
-            | "TimeoutExpired"
-            | "RuntimeError"
-            | "TimeExceeded"
-        ):
-            return "error"
+        # LiteLLM's timeout on a model request, not the container's on a command
+        case "Timeout":
+            return "response_timeout"
         case _:
             return "other"

@@ -41,7 +41,7 @@ def plot_scores(
     equivalence_margin: float,
     path: pathlib.Path,
 ) -> None:
-    """Draw each benchmark score's difference to BF16 against precision, one panel per base model and benchmark.
+    """Draw the accuracy's difference to BF16 against precision, one panel per base model and benchmark.
 
     A difference is the mean per-task difference to the base model's BF16, with its paired
     bootstrap interval, so BF16 is the line at zero. A shaded band marks the equivalence
@@ -49,9 +49,9 @@ def plot_scores(
 
     Args:
         livecodebench: Every variant's LiveCodeBench metrics, with the paired difference
-            of pass@1.
+            of the accuracy.
         swe_bench: Every variant's SWE-bench metrics, with the paired difference of the
-            resolved rate.
+            accuracy.
         equivalence_margin: The half-width of the band around zero, a share.
         path: The `.pdf` file written.
     """
@@ -72,8 +72,8 @@ def plot_scores(
         metrics=[
             _Metric(
                 frame=livecodebench,
-                column="pass@1_difference",
-                label="$\\Delta$ pass@1 (pp)",
+                column="accuracy_difference",
+                label=names.BENCHMARK_NAMES["livecodebench"],
                 factor=100,
                 with_interval=True,
                 baseline_value=0,
@@ -81,8 +81,8 @@ def plot_scores(
             ),
             _Metric(
                 frame=swe_bench,
-                column="resolved_rate_difference",
-                label="$\\Delta$ resolved (pp)",
+                column="accuracy_difference",
+                label=names.BENCHMARK_NAMES["swe_bench"],
                 factor=100,
                 with_interval=True,
                 baseline_value=0,
@@ -95,11 +95,14 @@ def plot_scores(
             margin_handle,
         ],
         path=path,
+        shared_label="$\\Delta$ accuracy (pp)",
     )
 
 
 def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
     """Draw the KL divergence and token flip rate to BF16 on the held-out text against precision, one panel per base model and metric.
+
+    The KL divergence is drawn in thousandths of a nat, as in the fidelity table.
 
     Args:
         fidelity: Every variant's fidelity metrics.
@@ -110,14 +113,14 @@ def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
             _Metric(
                 frame=fidelity,
                 column="kl_divergence",
-                label="KL divergence",
-                factor=1,
+                label=names.METRIC_NAMES["kl_divergence"],
+                factor=1e3,
                 log_scale=True,
             ),
             _Metric(
                 frame=fidelity,
                 column="token_flip_rate",
-                label="Token flip rate (%)",
+                label=f"{names.METRIC_NAMES['token_flip_rate']} (%)",
                 factor=100,
             ),
         ],
@@ -131,6 +134,7 @@ def _plot_against_precision(
     metrics: list[_Metric],
     legend_handles: list[plt.Artist],
     path: pathlib.Path,
+    shared_label: str | None = None,
 ) -> None:
     """Draw each quantized variant's metrics with precision as categories on x, one row of panels per metric and one column per base model.
 
@@ -141,6 +145,7 @@ def _plot_against_precision(
         metrics: The metrics drawn, from the top row down.
         legend_handles: The entries of the legend above the panels.
         path: The `.pdf` file written.
+        shared_label: The label left of every row, when the rows draw the same quantity.
     """
     bits = sorted(
         {
@@ -211,6 +216,8 @@ def _plot_against_precision(
                             x=position + method_offsets[method],
                             color=style.MODEL_COLORS[base_model],
                         )
+        if shared_label is not None:
+            figure.supylabel(shared_label)
         figure.legend(
             handles=legend_handles,
             loc="outside upper center",
