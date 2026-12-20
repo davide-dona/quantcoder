@@ -131,9 +131,9 @@ def swe_bench(
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the accuracy,
             which is the share of all tasks resolved, the share of tasks that flip from
-            BF16's verdict in each direction, the share of each exit reason, of runs with a
-            loop, of runs with a malformed tool call and of empty submissions, the number of
-            submissions and of those resolved, and the number of shared submissions, which are
+            BF16's verdict in each direction, the share and the number of tasks with each exit
+            reason, the number of tasks with a loop, with a malformed tool call and resolved,
+            the share of empty submissions, and the number of shared submissions, which are
             the tasks both the variant and its BF16 submitted, with the mean model requests
             and output tokens over them. The accuracy and the two means have their interval
             and difference to BF16.
@@ -153,15 +153,21 @@ def swe_bench(
             summaries.Shares(
                 column="exit_reason", categories=task_measures.EXIT_REASONS
             ),
-            summaries.Mean(column="has_loop", name="loop_rate"),
-            summaries.Mean(
-                column="has_malformed_tool_call", name="malformed_tool_call_rate"
+            *(
+                summaries.Count(
+                    column="exit_reason",
+                    name=f"num_exit_reason_{reason}",
+                    category=reason,
+                )
+                for reason in task_measures.EXIT_REASONS
             ),
-            summaries.Mean(column="empty_submission", name="empty_submission_rate"),
-            summaries.Count(column="submitted", name="num_submitted"),
+            summaries.Count(column="has_loop", name="num_tasks_with_loop"),
             summaries.Count(
-                column="resolved_submission", name="num_resolved_submissions"
+                column="has_malformed_tool_call",
+                name="num_tasks_with_malformed_tool_call",
             ),
+            summaries.Count(column="resolved", name="num_resolved"),
+            summaries.Mean(column="empty_submission", name="empty_submission_rate"),
             summaries.Count(column="shared_submission", name="num_shared_submissions"),
             summaries.Mean("shared_num_model_requests", compared=True),
             summaries.Mean("shared_output_tokens", compared=True),
@@ -181,9 +187,9 @@ def _with_run_conditions(
 
     Returns:
         pd.DataFrame: The same rows with the conditions `has_loop`, `has_malformed_tool_call`,
-            `submitted`, `resolved_submission`, `empty_submission` and `shared_submission`,
-            and with `shared_num_model_requests` and `shared_output_tokens`, null unless the
-            submission is shared. A BF16 run shares every submission with itself.
+            `empty_submission` and `shared_submission`, and with `shared_num_model_requests`
+            and `shared_output_tokens`, null unless the submission is shared. A BF16 run shares
+            every submission with itself.
     """
     submitted = tasks["exit_reason"].eq("submit").fillna(False).astype(bool)
     baseline_submissions = tasks.loc[
@@ -194,8 +200,6 @@ def _with_run_conditions(
     return tasks.assign(
         has_loop=tasks["num_repeated_tool_calls"] >= loop_min_repeated_tool_calls,
         has_malformed_tool_call=tasks["num_malformed_tool_calls"] > 0,
-        submitted=submitted,
-        resolved_submission=submitted & tasks["resolved"],
         empty_submission=submitted & (tasks["outcome"] == "empty_patch"),
         shared_submission=shared,
         shared_num_model_requests=tasks["num_model_requests"].where(shared),

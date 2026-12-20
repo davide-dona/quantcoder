@@ -64,12 +64,15 @@ class Count:
     """A metric that is the number of units for which a per-unit condition holds.
 
     Attributes:
-        column: The per-unit condition, true or false. A null unit is not counted.
-        name: The metric's column, such as `num_submitted` for the count of `submitted`.
+        column: The per-unit condition, true or false, or a per-unit label when `category`
+            is set. A null unit is not counted.
+        name: The metric's column, such as `num_resolved` for the count of `resolved`.
+        category: The label counted, or None when `column` is already a condition.
     """
 
     column: str
     name: str
+    category: str | None = None
 
     @property
     def summary_columns(self) -> list[str]:
@@ -161,7 +164,10 @@ def summarize(
             if isinstance(metric, Shares):
                 row |= _shares(frame, metric=metric)
             elif isinstance(metric, Count):
-                row[metric.name] = frame[metric.column].sum()
+                values = frame[metric.column]
+                if metric.category is not None:
+                    values = values == metric.category
+                row[metric.name] = values.sum()
             elif isinstance(metric, Flips):
                 row |= _flips(
                     frame, metric=metric, baseline=baseline, unit_column=unit_column

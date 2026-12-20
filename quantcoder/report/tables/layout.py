@@ -82,29 +82,6 @@ class ValueColumn(Column):
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class FractionColumn(Column):
-    """A column that writes one count out of another, such as `16/21`."""
-
-    # The columns of the written frame that hold the two counts.
-    numerator: str
-    denominator: str
-
-    def cell(self, row: pd.Series) -> str:
-        """Write a variant's two counts.
-
-        Args:
-            row: One variant's row of the written frame.
-
-        Returns:
-            str: The cell's LaTeX, `_EMPTY` when the denominator is zero or missing.
-        """
-        numerator, denominator = row[self.numerator], row[self.denominator]
-        if pd.isna(denominator) or denominator == 0:
-            return _EMPTY
-        return f"{_fixed(numerator, digits=0)}/{_fixed(denominator, digits=0)}"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
 class ColumnGroup:
     """Neighboring columns that sit under one shared header."""
 

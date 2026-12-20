@@ -29,32 +29,34 @@ SWE_BENCH_TABLE = layout.TableLayout(
 )
 
 # How the agent's runs fail on SWE-bench Verified Mini: why they stop, what goes wrong on the way, and
-# how many submitted patches resolve their task.
+# how many resolve their task. Every cell is a number of tasks, out of the same 50 for every variant.
 SWE_BENCH_WORKFLOW_TABLE = layout.TableLayout(
     columns=[
         layout.ColumnGroup(
-            header="Exit reason (\\%)",
+            header="Exit reason",
             columns=[
-                layout.ValueColumn.percent(
-                    names.EXIT_REASON_NAMES[reason], f"share_exit_reason_{reason}"
+                layout.ValueColumn(
+                    header=names.EXIT_REASON_NAMES[reason],
+                    column=f"num_exit_reason_{reason}",
+                    digits=0,
                 )
                 for reason in ("submit", "format_errors", "response_timeout")
             ],
         ),
         layout.ColumnGroup(
-            header="Tasks with (\\%)",
+            header="Tasks with",
             columns=[
-                layout.ValueColumn.percent("Loop", "loop_rate"),
-                layout.ValueColumn.percent(
-                    "Malformed call", "malformed_tool_call_rate"
+                layout.ValueColumn(
+                    header="Loop", column="num_tasks_with_loop", digits=0
+                ),
+                layout.ValueColumn(
+                    header="Malformed call",
+                    column="num_tasks_with_malformed_tool_call",
+                    digits=0,
                 ),
             ],
         ),
-        layout.FractionColumn(
-            header="Resolved / submitted",
-            numerator="num_resolved_submissions",
-            denominator="num_submitted",
-        ),
+        layout.ValueColumn(header="Resolved", column="num_resolved", digits=0),
     ]
 )
 
