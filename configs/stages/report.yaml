@@ -18,12 +18,13 @@ bootstrap:
 equivalence_margin: 0.02
 # RQ3: a run loops when at least this many of its tool calls are identical to the one just before.
 loop_min_repeated_tool_calls: 10
-# RQ2: the pairs close in memory, each compared as the larger model minus the smaller.
-# When both sides are quantized they use the same method.
+# RQ2: the pairs close in memory, each a larger quantized model minus the next smaller one at BF16.
 rq2_pairs:
   - {larger: qwen3.5-27b-gptq-w4-g128, smaller: qwen3.5-9b-bf16}
   - {larger: qwen3.5-27b-awq-w4-g128, smaller: qwen3.5-9b-bf16}
-  - {larger: qwen3.5-27b-gptq-w3-g128, smaller: qwen3.5-9b-gptq-w8-g128}
-  - {larger: qwen3.5-27b-awq-w3-g128, smaller: qwen3.5-9b-awq-w8-g128}
-  - {larger: qwen3.5-9b-gptq-w4-g128, smaller: qwen3.5-4b-gptq-w8-g128}
-  - {larger: qwen3.5-9b-awq-w4-g128, smaller: qwen3.5-4b-awq-w8-g128}
+  - {larger: qwen3.5-27b-gptq-w3-g128, smaller: qwen3.5-9b-bf16}
+  - {larger: qwen3.5-27b-awq-w3-g128, smaller: qwen3.5-9b-bf16}
+  - {larger: qwen3.5-9b-gptq-w4-g128, smaller: qwen3.5-4b-bf16}
+  - {larger: qwen3.5-9b-awq-w4-g128, smaller: qwen3.5-4b-bf16}
+  - {larger: qwen3.5-9b-gptq-w3-g128, smaller: qwen3.5-4b-bf16}
+  - {larger: qwen3.5-9b-awq-w3-g128, smaller: qwen3.5-4b-bf16}
