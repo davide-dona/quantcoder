@@ -81,7 +81,7 @@ The benchmark tools already write everything we need. We only write the parsers 
 
 - LiveCodeBench: pass@k is the main metric. Tokens generated, response length and outcome (wrong answer, runtime error, time limit, syntax error) are secondary.
 - SWE-bench: resolved rate, actions, prompt and completion tokens, malformed tool calls, repeated actions, exit reason and wall-clock time.
-  - RQ3 counts the tasks where a failure happens, as a mean over tasks that end in different ways mostly reflects the mix of endings: the exit reasons, the tasks with a loop, the tasks with a malformed tool call, and the resolved tasks. The table gives each as a number of tasks out of the 50, never as a percentage.
+  - RQ3 counts the tasks where a failure happens, as a mean over tasks that end in different ways mostly reflects the mix of endings: the exit reasons, the tasks with a loop, the tasks with a malformed tool call, and the resolved tasks. The table gives each as a number of tasks out of the 50, never as a percentage. The RQ3 table shows only the 27B model, as the smaller ones already leave more than half of the tasks unsubmitted in BF16, and the appendix has the same table for all three sizes.
   - A run has a loop when at least 10 of its actions are repeated, in total over the run.
   - Model requests and output tokens are compared with BF16 only over the tasks that both submitted.
   - An action is one executed bash command. A repeated action is a command identical to the one just before it.

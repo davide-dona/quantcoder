@@ -20,6 +20,7 @@ class ReportConfig:
     equivalence_margin: float = omegaconf.MISSING
     loop_min_repeated_tool_calls: int = omegaconf.MISSING
     rq2_pairs: list[config_schemas.VariantPairConfig] = omegaconf.MISSING
+    rq3_base_model: str = omegaconf.MISSING
 
 
 config_store.ConfigStore.instance().store(name="report_schema", node=ReportConfig)
@@ -70,9 +71,11 @@ def main(config: ReportConfig) -> None:
         ),
         path=directory / "table_rq2_pairs.tex",
     )
-    # RQ3: how the agent's runs fail on SWE-bench
+    # RQ3: how the agent's runs fail on SWE-bench, for one base model
     swe_bench.SWE_BENCH_WORKFLOW_TABLE.write(
-        swe_bench_metrics, path=directory / "table_rq3_workflow.tex"
+        swe_bench_metrics[swe_bench_metrics["base_model"] == config.rq3_base_model],
+        path=directory / "table_rq3_workflow.tex",
+        with_model=False,
     )
     # Appendix
     fidelity.FIDELITY_TABLE.write(
@@ -87,6 +90,9 @@ def main(config: ReportConfig) -> None:
     )
     swe_bench.SWE_BENCH_TABLE.write(
         swe_bench_metrics, path=directory / "table_appendix_swe_bench.tex"
+    )
+    swe_bench.SWE_BENCH_WORKFLOW_TABLE.write(
+        swe_bench_metrics, path=directory / "table_appendix_workflow.tex"
     )
     swe_bench.SWE_BENCH_EFFORT_TABLE.write(
         swe_bench_metrics, path=directory / "table_appendix_swe_bench_effort.tex"

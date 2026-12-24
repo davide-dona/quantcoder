@@ -28,3 +28,5 @@ rq2_pairs:
   - {larger: qwen3.5-9b-awq-w4-g128, smaller: qwen3.5-4b-bf16}
   - {larger: qwen3.5-9b-gptq-w3-g128, smaller: qwen3.5-4b-bf16}
   - {larger: qwen3.5-9b-awq-w3-g128, smaller: qwen3.5-4b-bf16}
+# RQ3: the base model whose workflow table is in the text. The appendix table shows every model.
+rq3_base_model: qwen3.5-27b

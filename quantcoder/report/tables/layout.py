@@ -96,13 +96,18 @@ class TableLayout:
     # The columns, right of the variant's identity, from left to right.
     columns: list[Column | ColumnGroup]
 
-    def write(self, frame: pd.DataFrame, *, path: pathlib.Path) -> None:
+    def write(
+        self, frame: pd.DataFrame, *, path: pathlib.Path, with_model: bool = True
+    ) -> None:
         """Write the table of every variant in `frame`.
 
         Args:
             frame: One row per variant, with the identity columns and every column written.
             path: The `.tex` file written.
+            with_model: Whether the table names each row's base model. A table of a single base
+                model can leave it to its caption.
         """
+        identity = _IDENTITY if with_model else _IDENTITY[1:]
         groups = [
             column
             if isinstance(column, ColumnGroup)
@@ -111,12 +116,12 @@ class TableLayout:
         ]
         columns = [column for group in groups for column in group.columns]
         lines = [
-            r"\begin{tabular}{@{}" + "l" * len(_IDENTITY) + "r" * len(columns) + "@{}}",
+            r"\begin{tabular}{@{}" + "l" * len(identity) + "r" * len(columns) + "@{}}",
             r"\toprule",
         ]
         if any(group.header for group in groups):
-            lines += _group_header(groups)
-        lines.append(latex_row([*_IDENTITY, *(column.header for column in columns)]))
+            lines += _group_header(groups, num_identity_columns=len(identity))
+        lines.append(latex_row([*identity, *(column.header for column in columns)]))
         variants = _sorted_variants(frame)
         for base_model, model_name in names.MODEL_NAMES.items():
             rows = variants[variants["base_model"] == base_model]
@@ -136,10 +141,11 @@ class TableLayout:
                     if index == 0
                     else ""
                 )
+                model_cells = [model_cell] if with_model else []
                 lines.append(
                     latex_row(
                         [
-                            model_cell,
+                            *model_cells,
                             *precision_and_method,
                             *(column.cell(row) for column in columns),
                         ]
@@ -149,16 +155,17 @@ class TableLayout:
         path.write_text("\n".join(lines) + "\n")
 
 
-def _group_header(groups: list[ColumnGroup]) -> list[str]:
+def _group_header(groups: list[ColumnGroup], *, num_identity_columns: int) -> list[str]:
     """Write the header row of the column groups and the rules under them.
 
     Args:
         groups: Every column of the table, in groups, the ungrouped ones in a group without a header.
+        num_identity_columns: The number of columns left of the groups, which say which variant a row is.
 
     Returns:
         list[str]: The LaTeX lines of the header row and of its rules.
     """
-    cells, rules, start = [""] * len(_IDENTITY), [], len(_IDENTITY) + 1
+    cells, rules, start = [""] * num_identity_columns, [], num_identity_columns + 1
     for group in groups:
         width = len(group.columns)
         if group.header:
