@@ -51,7 +51,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     processor = transformers.AutoProcessor.from_pretrained(base_dir)
     # Sample the calibration rows from the part of the corpus that is not held out, and encode them
     calibration_rows = corpus.sample_rows(
-        corpus.calibration_pool(config.corpus),
+        config.corpus.calibration_pool(),
         num_samples=config.num_samples,
         generator=generator,
     )

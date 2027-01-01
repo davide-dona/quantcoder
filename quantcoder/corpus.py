@@ -23,43 +23,36 @@ class Corpus:
     heldout_size: int
     max_seq_length: int
 
+    def calibration_pool(self) -> datasets.Dataset:
+        """Load the rows of the corpus that calibration samples are drawn from.
 
-def calibration_pool(corpus: Corpus) -> datasets.Dataset:
-    """Load the rows of the corpus that calibration samples are drawn from.
+        Returns:
+            Dataset: Every row that is not held out.
+        """
+        rows = self._load_shuffled()
+        return rows.select(range(len(rows) - self.heldout_size))
 
-    Args:
-        corpus: The corpus, with the seed and size of the held-out split.
+    def heldout_rows(self) -> datasets.Dataset:
+        """Load the rows of the corpus that are never used for calibration.
 
-    Returns:
-        Dataset: Every row that is not held out.
-    """
-    rows = _load_shuffled(corpus)
-    return rows.select(range(len(rows) - corpus.heldout_size))
+        Returns:
+            Dataset: The held-out rows.
+        """
+        rows = self._load_shuffled()
+        return rows.select(range(len(rows) - self.heldout_size, len(rows)))
 
-
-def heldout_rows(corpus: Corpus) -> datasets.Dataset:
-    """Load the rows of the corpus that are never used for calibration.
-
-    Args:
-        corpus: The corpus, with the seed and size of the held-out split.
-
-    Returns:
-        Dataset: The held-out rows.
-    """
-    rows = _load_shuffled(corpus)
-    return rows.select(range(len(rows) - corpus.heldout_size, len(rows)))
-
-
-def _load_shuffled(corpus: Corpus) -> datasets.Dataset:
-    """Load the corpus of coding problems with solutions, number its rows, and shuffle them by the split seed."""
-    rows = datasets.load_dataset(corpus.hf_id, revision=corpus.revision, split="train")
-    missing = {"problem", "solution"} - set(rows.column_names)
-    if missing:
-        raise ValueError(
-            f"{corpus.hf_id} has no column {sorted(missing)}, found {rows.column_names}"
+    def _load_shuffled(self) -> datasets.Dataset:
+        """Load the corpus of coding problems with solutions, number its rows, and shuffle them by the split seed."""
+        rows = datasets.load_dataset(self.hf_id, revision=self.revision, split="train")
+        missing = {"problem", "solution"} - set(rows.column_names)
+        if missing:
+            raise ValueError(
+                f"{self.hf_id} has no column {sorted(missing)}, found {rows.column_names}"
+            )
+        rows = rows.add_column("corpus_index", list(range(len(rows))))
+        return rows.select(
+            np.random.default_rng(self.split_seed).permutation(len(rows))
         )
-    rows = rows.add_column("corpus_index", list(range(len(rows))))
-    return rows.select(np.random.default_rng(corpus.split_seed).permutation(len(rows)))
 
 
 def sample_rows(
@@ -68,7 +61,7 @@ def sample_rows(
     """Sample a number of rows from the calibration pool, without replacement.
 
     Args:
-        pool: The rows of `calibration_pool`.
+        pool: The rows of `Corpus.calibration_pool`.
         num_samples: The number of rows sampled.
         generator: The random generator the rows are sampled with.
 

@@ -55,7 +55,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     tokenizer = transformers.AutoTokenizer.from_pretrained(baseline_dir)
     # Load and encode the held-out sequences of the corpus
     input_ids = corpus.encode_rows(
-        corpus.heldout_rows(config.corpus).select(range(config.num_sequences)),
+        config.corpus.heldout_rows().select(range(config.num_sequences)),
         tokenizer=tokenizer,
         max_seq_length=config.corpus.max_seq_length,
     )
