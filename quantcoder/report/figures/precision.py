@@ -15,22 +15,25 @@ _MARGIN_ALPHA = 0.15
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _Metric:
-    """One row of panels of a figure against precision."""
+    """One row of panels of a figure against precision.
 
-    # One row per variant, with the identity columns and `column`.
+    Attributes:
+        frame: One row per variant, with the identity columns and `column`.
+        column: The column of `frame` drawn.
+        label: The label of the row's y axis.
+        factor: The factor the value is displayed in, such as 100 for a share in percent.
+        log_scale: Whether the y axis is logarithmic.
+        equivalence_margin: For a difference to BF16, the half-width of the band around zero
+            that counts as equivalent, in the units of `column`. The panels then also draw the
+            zero line and the interval in `<column>_low` and `<column>_high`. None for a
+            metric that is not a difference.
+    """
+
     frame: pd.DataFrame
-    # The column of `frame` drawn.
     column: str
     label: str
-    # The factor the value is displayed in, such as 100 for a share in percent.
     factor: float
-    # Whether the panels draw the interval in `<column>_low` and `<column>_high`.
-    with_interval: bool = False
     log_scale: bool = False
-    # The value of the BF16 baseline, drawn as a horizontal line, when the metric is relative to it.
-    baseline_value: float | None = None
-    # The half-width of the shaded band around the baseline value inside which a difference
-    # counts as equivalent, in the units of `column`, or None for no band.
     equivalence_margin: float | None = None
 
 
@@ -75,8 +78,6 @@ def plot_scores(
                 column="accuracy_difference",
                 label=names.BENCHMARK_NAMES["livecodebench"],
                 factor=100,
-                with_interval=True,
-                baseline_value=0,
                 equivalence_margin=equivalence_margin,
             ),
             _Metric(
@@ -84,8 +85,6 @@ def plot_scores(
                 column="accuracy_difference",
                 label=names.BENCHMARK_NAMES["swe_bench"],
                 factor=100,
-                with_interval=True,
-                baseline_value=0,
                 equivalence_margin=equivalence_margin,
             ),
         ],
@@ -185,18 +184,17 @@ def _plot_against_precision(
                 )
                 axis.set_xlim(-0.5, len(bits) - 0.5)
                 style.style_axis(axis)
-                if metric.baseline_value is not None:
+                if metric.equivalence_margin is not None:
                     axis.axhline(
-                        metric.baseline_value,
+                        0,
                         color=style.SECONDARY_COLOR,
                         linewidth=0.8,
                         zorder=1,
                     )
-                if metric.equivalence_margin is not None:
                     margin = metric.equivalence_margin * metric.factor
                     axis.axhspan(
-                        metric.baseline_value - margin,
-                        metric.baseline_value + margin,
+                        -margin,
+                        margin,
                         color=style.SECONDARY_COLOR,
                         alpha=_MARGIN_ALPHA,
                         linewidth=0.0,
@@ -234,7 +232,7 @@ def _draw_variant(
     x: float,
     color: str,
 ) -> None:
-    """Draw one quantized variant's value at `x`, with its interval when the metric has one.
+    """Draw one quantized variant's value at `x`, with its interval when the metric is a difference to BF16.
 
     Args:
         axis: The panel drawn on.
@@ -247,7 +245,7 @@ def _draw_variant(
     if len(variant) == 0:
         return
     value = variant[metric.column] * metric.factor
-    if metric.with_interval:
+    if metric.equivalence_margin is not None:
         style.draw_interval(
             axis,
             x=x,

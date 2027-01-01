@@ -3,14 +3,11 @@ defaults:
   - /fidelity_compare_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: ???
-  - /quantization/precision: ???
-  - /hf_repo: quantcoder
-  - /corpus: magicoder_oss_instruct
+  - /quantization: ???
+  - /corpus
   - _self_
 
 num_sequences: 256
-max_seq_length: 2048
 # The GPUs of each model. A 27B model in BF16 needs two.
 baseline_gpus: [0]
 variant_gpus: [0]

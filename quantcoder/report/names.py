@@ -14,7 +14,7 @@ QUANTIZED_METHODS = [
 # The names of the benchmarks.
 BENCHMARK_NAMES = {
     "livecodebench": "LiveCodeBench",
-    "swe_bench": "SWE-bench Verified",
+    "swe_bench": "SWE-bench Verified Mini",
 }
 # The names of the metrics that both tables and figures show, keyed by their column.
 METRIC_NAMES = {

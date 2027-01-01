@@ -3,12 +3,10 @@ defaults:
   - /quantize_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: ???
-  - /quantization/precision: ???
-  - /corpus: magicoder_oss_instruct
+  - /quantization: ???
+  - /corpus
   - _self_
 
-# Every quantization method calibrates on the same samples, in the same order, at the same length.
+# Every quantization method calibrates on the same samples, in the same order.
 num_samples: 256
-max_seq_length: 2048
 sample_seed: 0

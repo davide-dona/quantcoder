@@ -1,4 +1,3 @@
-import abc
 import json
 import pathlib
 from typing import Any, ClassVar, Self
@@ -6,10 +5,13 @@ from typing import Any, ClassVar, Self
 import pandas as pd
 
 
-class Table(abc.ABC):
-    """A saved table whose columns and dtypes are declared once, in `COLUMNS`."""
+class Table:
+    """A table a run saves as JSONL, one JSON object per row, with its columns declared once.
 
-    # The file a run saves the table as, and the table's columns with their dtypes. Subclasses declare both.
+    A subclass declares `FILE_NAME`, the file in the run's directory, and `COLUMNS`, the
+    columns with their dtypes.
+    """
+
     FILE_NAME: ClassVar[str]
     COLUMNS: ClassVar[dict[str, str]]
 
@@ -33,124 +35,26 @@ class Table(abc.ABC):
         """
         return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
 
-    @abc.abstractmethod
-    def save(self, path: pathlib.Path) -> None:
-        """Write the table.
+    def save(self, run_dir: pathlib.Path) -> None:
+        """Write the table into a run.
 
         Args:
-            path: The file to write.
+            run_dir: The directory the run writes its files into.
         """
-
-    @classmethod
-    @abc.abstractmethod
-    def load(cls, path: pathlib.Path) -> Self:
-        """Read a table written by `save`.
-
-        Args:
-            path: The file to read.
-
-        Returns:
-            Self: The table.
-        """
-
-
-class ParquetTable(Table):
-    """A table saved as Parquet."""
-
-    def save(self, path: pathlib.Path) -> None:
-        """Write the table.
-
-        Args:
-            path: The Parquet file to write.
-        """
-        self.frame.to_parquet(path, index=False)
-
-    @classmethod
-    def load(cls, path: pathlib.Path) -> Self:
-        """Read a table written by `save`.
-
-        Args:
-            path: The Parquet file to read.
-
-        Returns:
-            Self: The table.
-        """
-        return cls(pd.read_parquet(path))
-
-
-class JsonlTable(Table):
-    """A table saved as JSONL, one JSON object per row.
-
-    Its writer may append rows one at a time, so every row written before the writer is
-    killed stays readable. A column missing from every row is read as all null.
-    """
-
-    def save(self, path: pathlib.Path) -> None:
-        """Write the table.
-
-        Args:
-            path: The JSONL file to write.
-        """
-        self.frame.to_json(path, orient="records", lines=True)
-
-    @classmethod
-    def load(cls, path: pathlib.Path) -> Self:
-        """Read a table written by `save` or appended to row by row.
-
-        Args:
-            path: The JSONL file to read.
-
-        Returns:
-            Self: The table.
-        """
-        return cls.from_rows(
-            [json.loads(line) for line in path.read_text().splitlines() if line]
+        # 15 decimals, the most pandas writes, as its default of 10 would round the measures
+        self.frame.to_json(
+            run_dir / self.FILE_NAME, orient="records", lines=True, double_precision=15
         )
 
-
-class JsonRowTable(Table):
-    """A table of a single row, saved as one JSON object."""
-
-    def save(self, path: pathlib.Path) -> None:
-        """Write the table.
-
-        Args:
-            path: The JSON file to write.
-        """
-        path.write_text(self.frame.iloc[0].to_json(indent=2) + "\n")
-
     @classmethod
-    def load(cls, path: pathlib.Path) -> Self:
-        """Read a table written by `save`.
+    def load(cls, run_dir: pathlib.Path) -> Self:
+        """Read the table of a run.
 
         Args:
-            path: The JSON file to read.
+            run_dir: The directory of the run.
 
         Returns:
             Self: The table.
         """
-        return cls.from_rows([json.loads(path.read_text())])
-
-
-class CsvTable(Table):
-    """A table saved as CSV, for reading by eye or in a spreadsheet."""
-
-    def save(self, path: pathlib.Path) -> None:
-        """Write the table.
-
-        Args:
-            path: The CSV file to write.
-        """
-        self.frame.to_csv(path, index=False)
-
-    @classmethod
-    def load(cls, path: pathlib.Path) -> Self:
-        """Read a table written by `save`.
-
-        Args:
-            path: The CSV file to read.
-
-        Returns:
-            Self: The table.
-        """
-        return cls(pd.read_csv(path))
+        lines = (run_dir / cls.FILE_NAME).read_text().split("\n")
+        return cls.from_rows([json.loads(line) for line in lines if line])

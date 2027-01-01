@@ -1,4 +1,3 @@
-import abc
 import dataclasses
 import pathlib
 from typing import Self
@@ -7,44 +6,31 @@ import pandas as pd
 
 from quantcoder.report import names
 
-# The headers of the columns on the left of every table, which say which variant a row is.
-_IDENTITY = ["Model", "Precision", "Method"]
 # A cell with no value, as for a measure relative to the baseline on the baseline's own row.
 _EMPTY = "-"
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class Column(abc.ABC):
-    """One column of a table and how it writes a variant's cell."""
+class Column:
+    """A column of a table, which writes one number per row.
+
+    Attributes:
+        header: The column's header.
+        column: The column of the written frame.
+        digits: The number of decimals.
+        factor: The factor the value is written in, such as 100 for a share in percent.
+        with_interval: Whether the cell adds the half-width of the interval in `<column>_low`
+            and `<column>_high`.
+    """
 
     header: str
-
-    @abc.abstractmethod
-    def cell(self, row: pd.Series) -> str:
-        """Write a variant's cell.
-
-        Args:
-            row: One variant's row of the written frame.
-
-        Returns:
-            str: The cell's LaTeX, `_EMPTY` when there is nothing to write.
-        """
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class ValueColumn(Column):
-    """A column that writes one number per variant."""
-
-    # The column of the written frame.
     column: str
     digits: int
-    # The factor the value is written in, such as 100 for a share in percent.
     factor: float = 1.0
-    # Whether the cell adds the half-width of the interval in `<column>_low` and `<column>_high`.
     with_interval: bool = False
 
     @classmethod
-    def percent(cls, header: str, column: str, *, with_interval: bool = False) -> Self:
+    def percent(cls, *, header: str, column: str, with_interval: bool = False) -> Self:
         """Return a column that writes a share in percent with one decimal.
 
         Args:
@@ -64,10 +50,10 @@ class ValueColumn(Column):
         )
 
     def cell(self, row: pd.Series) -> str:
-        """Write a variant's value, with the half-width of its interval when the column has one.
+        """Write a row's value, with the half-width of its interval when the column has one.
 
         Args:
-            row: One variant's row of the written frame.
+            row: The row of the written frame.
 
         Returns:
             str: The cell's LaTeX, `_EMPTY` when the value is missing.
@@ -90,69 +76,104 @@ class ColumnGroup:
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
-class TableLayout:
-    """A LaTeX `tabular` of every variant, one block of rows per base model, with the model, precision and method on the left."""
+class Row:
+    """A row of a table: the cells that say what it is, and the values its columns write."""
 
-    # The columns, right of the variant's identity, from left to right.
-    columns: list[Column | ColumnGroup]
+    identity: list[str]
+    values: pd.Series
 
-    def write(
-        self, frame: pd.DataFrame, *, path: pathlib.Path, with_model: bool = True
-    ) -> None:
-        """Write the table of every variant in `frame`.
 
-        Args:
-            frame: One row per variant, with the identity columns and every column written.
-            path: The `.tex` file written.
-            with_model: Whether the table names each row's base model. A table of a single base
-                model can leave it to its caption.
-        """
-        identity = _IDENTITY if with_model else _IDENTITY[1:]
-        groups = [
-            column
-            if isinstance(column, ColumnGroup)
-            else ColumnGroup(header="", columns=[column])
-            for column in self.columns
+def write_table(
+    *,
+    path: pathlib.Path,
+    identity_headers: list[str],
+    columns: list[Column | ColumnGroup],
+    blocks: list[list[Row]],
+) -> None:
+    """Write a LaTeX `tabular`.
+
+    Args:
+        path: The `.tex` file written.
+        identity_headers: The headers of the left columns, which say what a row is.
+        columns: The columns right of them, from left to right.
+        blocks: The rows, in blocks set apart by a rule.
+    """
+    groups = [
+        column
+        if isinstance(column, ColumnGroup)
+        else ColumnGroup(header="", columns=[column])
+        for column in columns
+    ]
+    flat_columns = [column for group in groups for column in group.columns]
+    lines = [
+        r"\begin{tabular}{@{}"
+        + "l" * len(identity_headers)
+        + "r" * len(flat_columns)
+        + "@{}}",
+        r"\toprule",
+    ]
+    if any(group.header for group in groups):
+        lines += _group_header(groups, num_identity_columns=len(identity_headers))
+    lines.append(
+        _latex_row([*identity_headers, *(column.header for column in flat_columns)])
+    )
+    for block in blocks:
+        lines.append(r"\midrule")
+        lines += [
+            _latex_row(
+                [*row.identity, *(column.cell(row.values) for column in flat_columns)]
+            )
+            for row in block
         ]
-        columns = [column for group in groups for column in group.columns]
-        lines = [
-            r"\begin{tabular}{@{}" + "l" * len(identity) + "r" * len(columns) + "@{}}",
-            r"\toprule",
-        ]
-        if any(group.header for group in groups):
-            lines += _group_header(groups, num_identity_columns=len(identity))
-        lines.append(latex_row([*identity, *(column.header for column in columns)]))
-        variants = _sorted_variants(frame)
-        for base_model, model_name in names.MODEL_NAMES.items():
-            rows = variants[variants["base_model"] == base_model]
-            if len(rows) == 0:
-                continue
-            lines.append(r"\midrule")
-            for index, (_, row) in enumerate(rows.iterrows()):
-                method = names.METHOD_NAMES[row["quantization_method"]]
-                precision_and_method = (
-                    [method, _EMPTY]
-                    if row["is_baseline"]
-                    else [names.precision_name(int(row["bits"])), method]
-                )
+    lines += [r"\bottomrule", r"\end{tabular}"]
+    path.write_text("\n".join(lines) + "\n")
+
+
+def write_variants_table(
+    frame: pd.DataFrame,
+    *,
+    columns: list[Column | ColumnGroup],
+    path: pathlib.Path,
+    with_model: bool = True,
+) -> None:
+    """Write a table with one row per variant and one block of rows per base model.
+
+    Args:
+        frame: One row per variant, with the identity columns and every column written.
+        columns: The columns right of the variant's model, precision and method.
+        path: The `.tex` file written.
+        with_model: Whether the table names each row's base model. A table of a single base
+            model can leave it to its caption.
+    """
+    variants = _sorted_variants(frame)
+    blocks = []
+    for base_model, model_name in names.MODEL_NAMES.items():
+        model_variants = variants[variants["base_model"] == base_model]
+        if model_variants.empty:
+            continue
+        block = []
+        for index, (_, variant) in enumerate(model_variants.iterrows()):
+            method = names.METHOD_NAMES[variant["quantization_method"]]
+            identity = (
+                [method, _EMPTY]
+                if variant["is_baseline"]
+                else [names.precision_name(int(variant["bits"])), method]
+            )
+            if with_model:
                 # `\multirow` needs the `multirow` package, and centers the name on its block.
-                model_cell = (
-                    rf"\multirow{{{len(rows)}}}{{*}}{{{model_name}}}"
-                    if index == 0
-                    else ""
-                )
-                model_cells = [model_cell] if with_model else []
-                lines.append(
-                    latex_row(
-                        [
-                            *model_cells,
-                            *precision_and_method,
-                            *(column.cell(row) for column in columns),
-                        ]
-                    )
-                )
-        lines += [r"\bottomrule", r"\end{tabular}"]
-        path.write_text("\n".join(lines) + "\n")
+                model_cell = rf"\multirow{{{len(model_variants)}}}{{*}}{{{model_name}}}"
+                identity.insert(0, model_cell if index == 0 else "")
+            block.append(Row(identity=identity, values=variant))
+        blocks.append(block)
+    identity_headers = ["Precision", "Method"]
+    write_table(
+        path=path,
+        identity_headers=["Model", *identity_headers]
+        if with_model
+        else identity_headers,
+        columns=columns,
+        blocks=blocks,
+    )
 
 
 def _group_header(groups: list[ColumnGroup], *, num_identity_columns: int) -> list[str]:
@@ -160,7 +181,7 @@ def _group_header(groups: list[ColumnGroup], *, num_identity_columns: int) -> li
 
     Args:
         groups: Every column of the table, in groups, the ungrouped ones in a group without a header.
-        num_identity_columns: The number of columns left of the groups, which say which variant a row is.
+        num_identity_columns: The number of columns left of the groups, which say what a row is.
 
     Returns:
         list[str]: The LaTeX lines of the header row and of its rules.
@@ -174,10 +195,10 @@ def _group_header(groups: list[ColumnGroup], *, num_identity_columns: int) -> li
         else:
             cells += [""] * width
         start += width
-    return [latex_row(cells), " ".join(rules)]
+    return [_latex_row(cells), " ".join(rules)]
 
 
-def latex_row(cells: list[str]) -> str:
+def _latex_row(cells: list[str]) -> str:
     """Join cells into one LaTeX row.
 
     Args:

@@ -6,25 +6,30 @@ import omegaconf
 import openai
 from hydra.core import config_store
 
-from quantcoder import config_schemas, model_variants, progress
+from quantcoder import model_variants, runs
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
-from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
-from quantcoder.runs import pipeline
+from quantcoder.benchmarks.livecodebench import response_generation
 from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
+class LiveCodeBenchRun:
+    name: str
+    num_responses: int
+    decoding: response_generation.Decoding
+
+
+@dataclasses.dataclass
 class LiveCodeBenchGenerateConfig:
-    model: config_schemas.ModelConfig = omegaconf.MISSING
-    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
-    endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
-    livecodebench_run: config_schemas.LiveCodeBenchRunConfig = omegaconf.MISSING
-    problems: config_schemas.LiveCodeBenchProblemsConfig = omegaconf.MISSING
-    max_output_tokens: int = omegaconf.MISSING
-    seed: int = omegaconf.MISSING
-    num_workers: int = omegaconf.MISSING
-    request_timeout_s: float = omegaconf.MISSING
-    output_root: str = omegaconf.MISSING
+    model: model_variants.BaseModel
+    quantization: model_variants.Quantization
+    endpoint: vllm_server.Endpoint
+    livecodebench_run: LiveCodeBenchRun
+    problems: livecodebench_problems.ProblemSet
+    max_output_tokens: int
+    seed: int
+    num_workers: int
+    request_timeout_s: float
 
 
 config_store.ConfigStore.instance().store(
@@ -37,18 +42,18 @@ config_store.ConfigStore.instance().store(
     config_path="../configs",
     config_name="stages/livecodebench_generate",
 )
-def main(config: LiveCodeBenchGenerateConfig) -> None:
-    config_schemas.check_complete(config)
+def main(composed_config: omegaconf.DictConfig) -> None:
+    config: LiveCodeBenchGenerateConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.from_config(
-        config.model, config.quantization
+    model_variant = model_variants.ModelVariant.of(
+        base_model=config.model, quantization=config.quantization
     )
     livecodebench_run = config.livecodebench_run
     # Skip the run if this variant already has one of this kind
-    run = pipeline.LIVECODEBENCH_GENERATE.run_of(
-        output_root=config.output_root,
+    run = runs.StageRun(
+        stage=runs.Stage.LIVECODEBENCH_GENERATE,
         variant=model_variant,
-        run_kind=livecodebench_run.name,
+        run_name=livecodebench_run.name,
     )
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
@@ -57,13 +62,13 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
     # Load the problems of the date window, and a client of the variant's server
     problems = livecodebench_problems.load_problems(config.problems)
     client = openai.OpenAI(
-        base_url=vllm_server.base_url(config.endpoint),
+        base_url=config.endpoint.base_url,
         api_key="EMPTY",
         timeout=config.request_timeout_s,
         max_retries=5,
     )
 
-    with run.resume(
+    with run.open(
         config=config,
         environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
@@ -71,8 +76,8 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
             f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_responses} "
             f"responses ({livecodebench_run.name})"
         )
-        # Ask the server for the responses to every problem, resuming a partial run, and save them ungraded
-        num_finished = livecodebench_responses.generate_responses(
+        # Ask the server for the responses to every problem, and save them ungraded
+        responses = response_generation.generate_responses(
             problems=problems,
             client=client,
             model=model_variant.name,
@@ -81,19 +86,8 @@ def main(config: LiveCodeBenchGenerateConfig) -> None:
             num_responses=livecodebench_run.num_responses,
             seed=config.seed,
             num_workers=config.num_workers,
-            work_dir=work_dir,
-            on_response=progress.progress_printer(
-                total=len(problems) * livecodebench_run.num_responses,
-                every=500,
-                noun="responses",
-            ),
         )
-        # Keep the run partial until every response of every problem finished
-        num_responses = len(problems) * livecodebench_run.num_responses
-        if num_finished < num_responses:
-            raise RuntimeError(
-                f"{num_finished} of {num_responses} responses finished; run again to resume"
-            )
+        responses.save(work_dir)
 
     print(f"Run directory: {run.dir}")
 

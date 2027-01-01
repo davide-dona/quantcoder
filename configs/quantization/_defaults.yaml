@@ -1,0 +1,6 @@
+# What GPTQ and AWQ share: the group size and the layers left in BF16. The bit width is chosen per run.
+bits: ???
+group_size: 128
+ignore:
+  - lm_head
+  - re:.*visual.*

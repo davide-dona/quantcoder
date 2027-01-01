@@ -1,7 +1,0 @@
-defaults:
-  - _defaults
-  - _self_
-
-name: bf16
-symmetric: null
-modifier: null

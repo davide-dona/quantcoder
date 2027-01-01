@@ -11,39 +11,34 @@ from compressed_tensors import offload
 from hydra.core import config_store
 from llmcompressor import utils as llmcompressor_utils
 
-from quantcoder import config_schemas, corpus, hub, model_variants
-from quantcoder.runs import pipeline
+from quantcoder import corpus, hub, model_variants, runs
 
 
 @dataclasses.dataclass
 class QuantizeConfig:
-    model: config_schemas.ModelConfig = omegaconf.MISSING
-    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
-    corpus: config_schemas.CorpusConfig = omegaconf.MISSING
-    num_samples: int = omegaconf.MISSING
-    max_seq_length: int = omegaconf.MISSING
-    sample_seed: int = omegaconf.MISSING
-    output_root: str = omegaconf.MISSING
+    model: model_variants.BaseModel
+    quantization: model_variants.Quantization
+    corpus: corpus.Corpus
+    num_samples: int
+    sample_seed: int
 
 
 config_store.ConfigStore.instance().store(name="quantize_schema", node=QuantizeConfig)
 
 
 @hydra.main(version_base=None, config_path="../configs", config_name="stages/quantize")
-def main(config: QuantizeConfig) -> None:
-    config_schemas.check_complete(config)
+def main(composed_config: omegaconf.DictConfig) -> None:
+    config: QuantizeConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.from_config(
-        config.model, config.quantization
+    model_variant = model_variants.ModelVariant.of(
+        base_model=config.model, quantization=config.quantization
     )
     if model_variant.is_baseline:
         raise ValueError(
             "The BF16 baseline is served from the official checkpoint and is not quantized"
         )
     # Skip the variant if its checkpoint already exists
-    run = pipeline.QUANTIZE.run_of(
-        output_root=config.output_root, variant=model_variant
-    )
+    run = runs.StageRun(stage=runs.Stage.QUANTIZE, variant=model_variant)
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return
@@ -52,9 +47,7 @@ def main(config: QuantizeConfig) -> None:
     torch.manual_seed(config.sample_seed)
     generator = np.random.default_rng(config.sample_seed)
     # Download the BF16 base model and its processor
-    base_dir = hub.download_weights(
-        model_variants.WeightSource.from_config(config.model)
-    )
+    base_dir = hub.download_base_weights(config.model)
     processor = transformers.AutoProcessor.from_pretrained(base_dir)
     # Sample the calibration rows from the part of the corpus that is not held out, and encode them
     calibration_rows = corpus.sample_rows(
@@ -67,7 +60,7 @@ def main(config: QuantizeConfig) -> None:
             "input_ids": corpus.encode_rows(
                 calibration_rows,
                 tokenizer=processor.tokenizer,
-                max_seq_length=config.max_seq_length,
+                max_seq_length=config.corpus.max_seq_length,
             )
         }
     )
@@ -94,15 +87,15 @@ def main(config: QuantizeConfig) -> None:
         llmcompressor.oneshot(
             model=model,
             processor=processor,
-            recipe=model_variants.quantization_recipe(config.quantization),
+            recipe=hydra.utils.instantiate(config.quantization.recipe, _convert_="all"),
             dataset=calibration_set,
             num_calibration_samples=config.num_samples,
-            max_seq_length=config.max_seq_length,
+            max_seq_length=config.corpus.max_seq_length,
             shuffle_calibration_samples=False,
         )
         # Save the compressed checkpoint with its processor, for the upload stage
-        model.save_pretrained(pipeline.checkpoint_dir(work_dir), save_compressed=True)
-        processor.save_pretrained(pipeline.checkpoint_dir(work_dir))
+        model.save_pretrained(work_dir / runs.CHECKPOINT_DIR_NAME, save_compressed=True)
+        processor.save_pretrained(work_dir / runs.CHECKPOINT_DIR_NAME)
 
     print(f"Run directory: {run.dir}")
 

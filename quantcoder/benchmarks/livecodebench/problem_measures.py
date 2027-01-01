@@ -1,20 +1,16 @@
-from __future__ import annotations
-
-from typing import TYPE_CHECKING, Self
+from typing import Self
 
 import numpy as np
 
 from quantcoder import tables
 from quantcoder.benchmarks.livecodebench import response_grades
-
-if TYPE_CHECKING:
-    from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
+from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
 
 # The k of each pass@k reported.
 PASS_AT_KS = (1, 5, 10)
 
 
-class ProblemMeasures(tables.ParquetTable):
+class ProblemMeasures(tables.Table):
     """One row per LiveCodeBench problem of one run: its pass@k and how its responses look and fail.
 
     Every measure is of the problem's own responses, so a mean over problems weighs every
@@ -22,7 +18,7 @@ class ProblemMeasures(tables.ParquetTable):
     share, so the shares of its problem sum to less than one.
     """
 
-    FILE_NAME = "problem_measures.parquet"
+    FILE_NAME = "problem_measures.jsonl"
     COLUMNS = {
         "question_id": "string",
         "num_responses": "int64",
@@ -102,10 +98,12 @@ def _pass_at_k(
         k: The number of responses drawn.
 
     Returns:
-        np.ndarray: The estimate of each problem.
+        np.ndarray: The estimate of each problem, null when it has fewer than k responses.
     """
     estimates = np.ones(len(num_responses))
     for index, (n, c) in enumerate(zip(num_responses, num_passed, strict=True)):
-        if n - c >= k:
+        if n < k:
+            estimates[index] = np.nan
+        elif n - c >= k:
             estimates[index] = 1.0 - np.prod(1.0 - k / np.arange(n - c + 1, n + 1))
     return estimates

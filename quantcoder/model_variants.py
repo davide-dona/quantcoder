@@ -1,43 +1,46 @@
 import dataclasses
 from typing import Any, Self
 
-from hydra import utils as hydra_utils
-
-from quantcoder import config_schemas
-
 BASELINE_METHOD = "bf16"
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class WeightSource:
-    """A pinned location of model weights on the Hugging Face Hub."""
+@dataclasses.dataclass
+class BaseModel:
+    """An official BF16 checkpoint on the Hugging Face Hub, pinned to one commit."""
 
-    repo_id: str
+    name: str
+    hf_id: str
     revision: str
 
-    @classmethod
-    def from_config(cls, model: config_schemas.ModelConfig) -> Self:
-        """Return the official checkpoint of a base model.
 
-        Args:
-            model: The base model, with its Hub id and pinned commit.
+@dataclasses.dataclass
+class Quantization:
+    """How a base model is quantized.
 
-        Returns:
-            Self: The checkpoint's repo at the pinned commit.
-        """
-        return cls(repo_id=model.hf_id, revision=model.revision)
+    Attributes:
+        method: The method's name, `bf16` for the unquantized baseline.
+        bits: The bit width of the weights, or None for the baseline.
+        group_size: How many neighboring weights of a row share one scale, or None for the baseline.
+        ignore: The layers left in BF16, as llm-compressor names or `re:` patterns.
+        recipe: The configs of the llm-compressor modifiers, in the order they are applied.
+    """
+
+    method: str
+    bits: int | None
+    group_size: int | None
+    ignore: list[str]
+    recipe: list[Any]
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class ModelVariant:
-    """One base model at one quantization method and precision."""
+    """One base model at one quantization method and bit width."""
 
     IDENTITY_COLUMNS = {
         "variant": "string",
         "base_model": "string",
         "quantization_method": "string",
         "bits": "Int64",
-        "group_size": "Int64",
         "is_baseline": "bool",
     }
 
@@ -46,33 +49,22 @@ class ModelVariant:
     bits: int | None
     group_size: int | None
 
-    def __post_init__(self) -> None:
-        if self.is_baseline != (self.bits is None and self.group_size is None):
-            raise ValueError(
-                f"{self.quantization_method} with bits={self.bits} and group_size={self.group_size}: the "
-                f"{BASELINE_METHOD} baseline takes precision=none, and every other method needs a bit width"
-            )
-
     @classmethod
-    def from_config(
-        cls,
-        model: config_schemas.ModelConfig,
-        quantization: config_schemas.QuantizationConfig,
-    ) -> Self:
-        """Build a model variant from a model and quantization config.
+    def of(cls, *, base_model: BaseModel, quantization: Quantization) -> Self:
+        """Return the variant that a quantization makes of a base model.
 
         Args:
-            model: The base model.
-            quantization: The quantization method and precision applied to it.
+            base_model: The base model.
+            quantization: The quantization applied to it.
 
         Returns:
             Self: The variant, which is the BF16 baseline when the method is `bf16`.
         """
         return cls(
-            base_model=model.name,
-            quantization_method=quantization.method.name,
-            bits=quantization.precision.bits,
-            group_size=quantization.precision.group_size,
+            base_model=base_model.name,
+            quantization_method=quantization.method,
+            bits=quantization.bits,
+            group_size=quantization.group_size,
         )
 
     @classmethod
@@ -99,10 +91,9 @@ class ModelVariant:
 
     @property
     def name(self) -> str:
-        """Return the name that identifies the variant everywhere, including its branch in the variants repo.
+        """The name that identifies the variant everywhere, including its branch on the Hub.
 
-        Returns:
-            str: For example `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline.
+        For example `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline.
         """
         if self.is_baseline:
             return f"{self.base_model}-{BASELINE_METHOD}"
@@ -115,54 +106,9 @@ class ModelVariant:
             dict[str, str | int | bool | None]: The `IDENTITY_COLUMNS` of the variant, `variant` being its name.
         """
         return {
-            column: self.name if column == "variant" else getattr(self, column)
-            for column in self.IDENTITY_COLUMNS
+            "variant": self.name,
+            "base_model": self.base_model,
+            "quantization_method": self.quantization_method,
+            "bits": self.bits,
+            "is_baseline": self.is_baseline,
         }
-
-    def weight_source(self, *, base: WeightSource, hf_repo_id: str) -> WeightSource:
-        """Return where the weights of this variant are published.
-
-        Args:
-            base: The official checkpoint of the model, pinned to one commit.
-            hf_repo_id: The repo that holds every quantized variant, one branch each.
-
-        Returns:
-            WeightSource: The official checkpoint for the baseline, otherwise the variant's branch.
-        """
-        if self.is_baseline:
-            return base
-        return WeightSource(repo_id=hf_repo_id, revision=self.name)
-
-
-def quantization_recipe(quantization: config_schemas.QuantizationConfig) -> list[Any]:
-    """Build the llm-compressor modifiers that quantize a model to one method and precision.
-
-    Every method quantizes the weights of the Linear layers outside `ignore`, in groups
-    along each row, each group with its own scale.
-
-    Args:
-        quantization: A quantized method, whose `modifier` rounds the weights, and its precision.
-
-    Returns:
-        list[Any]: The method's preparation modifiers, then the modifier that rounds the weights.
-    """
-    method = quantization.method
-    precision = quantization.precision
-    weights = {
-        "num_bits": precision.bits,
-        "type": "int",
-        "symmetric": method.symmetric,
-        "strategy": "group",
-        "group_size": precision.group_size,
-    }
-    return [
-        *hydra_utils.instantiate(method.preparation, _convert_="all"),
-        hydra_utils.instantiate(
-            method.modifier,
-            ignore=method.ignore,
-            config_groups={
-                "decoder_linears": {"targets": ["Linear"], "weights": weights}
-            },
-            _convert_="all",
-        ),
-    ]

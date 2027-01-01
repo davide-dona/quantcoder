@@ -1,7 +1,8 @@
 from typing import Self
 
+import pandas as pd
+
 from quantcoder import tables
-from quantcoder.benchmarks.swe_bench import patch_grades, trajectory_measures
 from quantcoder.serving import request_log
 
 # Why the agent stopped on a task: it submitted, it hit the per-task request limit or the
@@ -17,24 +18,28 @@ EXIT_REASONS = (
 )
 
 
-class TaskMeasures(tables.ParquetTable):
+class TaskMeasures(tables.Table):
     """One row per SWE-bench task of one variant: the grade of its patch and how the agent worked.
 
     A task the agent has no finished trajectory for has null trajectory measures, exit reason
-    and request measures. Tokens and model time are summed over
-    the task's requests as the server logged them, and wall-clock time runs from the start of
-    the first request to the end of the last.
+    and request measures. Tokens and model time are summed over the task's requests as the
+    server logged them, and wall-clock time runs from the start of the first request to the
+    end of the last.
     """
 
-    FILE_NAME = "task_measures.parquet"
+    FILE_NAME = "task_measures.jsonl"
     COLUMNS = {
-        **patch_grades.PatchGrades.COLUMNS,
-        # Nullable, as a task with no finished trajectory has none of them
-        **{
-            column: {"int64": "Int64", "float64": "Float64"}.get(dtype, dtype)
-            for column, dtype in trajectory_measures.TrajectoryMeasures.COLUMNS.items()
-            if column not in ("instance_id", "prompt_key")
-        },
+        "instance_id": "string",
+        "outcome": "string",  # of the patch, as the harness graded it
+        "resolved": "bool",
+        "exit_status": "string",
+        "num_tool_calls": "Int64",  # bash commands the agent executed in the environment
+        # model responses mini-swe-agent could not parse into at least one valid tool call
+        "num_malformed_tool_calls": "Int64",
+        # executed tool calls identical to the tool call just before
+        "num_repeated_tool_calls": "Int64",
+        # requests to the model, those answered with a malformed tool call included
+        "num_model_requests": "Int64",
         "exit_reason": "string",  # one of `EXIT_REASONS`
         "input_tokens": "Int64",
         "output_tokens": "Int64",
@@ -46,15 +51,15 @@ class TaskMeasures(tables.ParquetTable):
     def of(
         cls,
         *,
-        grades: patch_grades.PatchGrades,
-        trajectories: trajectory_measures.TrajectoryMeasures,
+        grades: pd.DataFrame,
+        trajectories: pd.DataFrame,
         requests: request_log.Requests,
     ) -> Self:
         """Join the grade, the trajectory and the server's requests of every task.
 
         Args:
-            grades: The grade of the patch of every task of the dataset.
-            trajectories: The measures of the agent's finished trajectories.
+            grades: The grade of every task's patch, from `grade_patches`.
+            trajectories: The measures of the finished tasks, from `measure_trajectories`.
             requests: The requests of every server of the variant. Each request is tied to its
                 task through `prompt_key`, so requests of other clients match no task.
 
@@ -78,14 +83,16 @@ class TaskMeasures(tables.ParquetTable):
         per_task_requests["wall_clock_s"] = (
             per_task_requests["end_time"] - per_task_requests["start_time"]
         )
-        tasks = grades.frame.merge(
-            trajectories.frame, on="instance_id", how="left"
-        ).merge(per_task_requests, on="prompt_key", how="left")
-        tasks["exit_reason"] = tasks["exit_status"].map(exit_reason, na_action="ignore")
+        tasks = grades.merge(trajectories, on="instance_id", how="left").merge(
+            per_task_requests, on="prompt_key", how="left"
+        )
+        tasks["exit_reason"] = tasks["exit_status"].map(
+            _exit_reason, na_action="ignore"
+        )
         return cls(tasks)
 
 
-def exit_reason(exit_status: str) -> str:
+def _exit_reason(exit_status: str) -> str:
     """Return which of `EXIT_REASONS` a mini-swe-agent exit status records.
 
     When an exception stops the agent, mini-swe-agent submits no patch and records the

@@ -11,15 +11,17 @@ _COLUMNS = [
     layout.ColumnGroup(
         header="Memory (GiB)",
         columns=[
-            layout.ValueColumn(header="Larger", column="larger_gib", digits=1),
-            layout.ValueColumn(header="Smaller", column="smaller_gib", digits=1),
+            layout.Column(header="Larger", column="larger_gib", digits=1),
+            layout.Column(header="Smaller", column="smaller_gib", digits=1),
         ],
     ),
     layout.ColumnGroup(
         header="$\\Delta$ accuracy (pp)",
         columns=[
-            layout.ValueColumn.percent(
-                name, f"{benchmark}_accuracy_difference", with_interval=True
+            layout.Column.percent(
+                header=name,
+                column=f"{benchmark}_accuracy_difference",
+                with_interval=True,
             )
             for benchmark, name in names.BENCHMARK_NAMES.items()
         ],
@@ -34,33 +36,23 @@ def write_pairs_table(frame: pd.DataFrame, *, path: pathlib.Path) -> None:
         frame: One row per pair, as `metrics.pair_comparisons` returns it.
         path: The `.tex` file written.
     """
-    columns = [column for group in _COLUMNS for column in group.columns]
-    group_cells, rules, start = ["", ""], [], 3
-    for group in _COLUMNS:
-        width = len(group.columns)
-        group_cells.append(rf"\multicolumn{{{width}}}{{c}}{{{group.header}}}")
-        rules.append(rf"\cmidrule(lr){{{start}-{start + width - 1}}}")
-        start += width
-    lines = [
-        r"\begin{tabular}{@{}ll" + "r" * len(columns) + "@{}}",
-        r"\toprule",
-        layout.latex_row(group_cells),
-        " ".join(rules),
-        layout.latex_row(["Larger", "Smaller", *(column.header for column in columns)]),
-        r"\midrule",
-    ]
-    for _, row in frame.iterrows():
-        lines.append(
-            layout.latex_row(
-                [
-                    _variant_name(row, side="larger"),
-                    _variant_name(row, side="smaller"),
-                    *(column.cell(row) for column in columns),
-                ]
-            )
-        )
-    lines += [r"\bottomrule", r"\end{tabular}"]
-    path.write_text("\n".join(lines) + "\n")
+    layout.write_table(
+        path=path,
+        identity_headers=["Larger", "Smaller"],
+        columns=_COLUMNS,
+        blocks=[
+            [
+                layout.Row(
+                    identity=[
+                        _variant_name(row, side="larger"),
+                        _variant_name(row, side="smaller"),
+                    ],
+                    values=row,
+                )
+                for _, row in frame.iterrows()
+            ]
+        ],
+    )
 
 
 def _variant_name(row: pd.Series, *, side: str) -> str:

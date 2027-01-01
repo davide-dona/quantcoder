@@ -1,74 +1,43 @@
 import pandas as pd
 
-from quantcoder import config_schemas, model_variants
-from quantcoder.benchmarks.fidelity import fidelity_metrics
+from quantcoder import model_variants
 from quantcoder.benchmarks.livecodebench import problem_measures, response_grades
 from quantcoder.benchmarks.swe_bench import task_measures
 from quantcoder.report import summaries
-from quantcoder.runs import pipeline
-from quantcoder.serving import memory_metrics
 
 
-def memory(*, output_root: str) -> pd.DataFrame:
-    """Return the memory metrics of each served variant: what it needs for one request at the full context.
-
-    Args:
-        output_root: The directory every stage writes under.
-
-    Returns:
-        pd.DataFrame: One row per variant, with the identity columns and the memory metrics.
-    """
-    # A variant served more than once has one row per server, and they agree.
-    return pipeline.SERVE.collect(
-        output_root=output_root, table=memory_metrics.MemoryMetrics
-    ).drop_duplicates("variant")
-
-
-def fidelity(*, output_root: str) -> pd.DataFrame:
-    """Return the fidelity metrics of each quantized variant, and a row per BF16 baseline with the perplexity under it.
+def with_baseline_perplexity(fidelity: pd.DataFrame) -> pd.DataFrame:
+    """Add a row per BF16 baseline with the perplexity under it.
 
     Every quantized variant of a base model reads the same text under the same baseline,
     so the first one's baseline perplexity is the baseline's own.
 
     Args:
-        output_root: The directory every stage writes under.
+        fidelity: One row per quantized variant, with the identity columns and the fidelity metrics.
 
     Returns:
-        pd.DataFrame: One row per quantized variant with its fidelity metrics, then one row
-            per baseline with only its identity and `perplexity`.
+        pd.DataFrame: The same rows, then one row per baseline with only its identity and `perplexity`.
     """
-    metrics = pipeline.FIDELITY_COMPARE.collect(
-        output_root=output_root, table=fidelity_metrics.FidelityMetrics
-    )
-    identity_columns = list(model_variants.ModelVariant.IDENTITY_COLUMNS)
-    baseline_perplexity = metrics.groupby("base_model")["baseline_perplexity"].first()
+    baseline_perplexity = fidelity.groupby("base_model")["baseline_perplexity"].first()
     baselines = pd.DataFrame(
         [
             model_variants.ModelVariant.baseline_of(base_model).identity()
             | {"perplexity": perplexity}
             for base_model, perplexity in baseline_perplexity.items()
-        ],
-        columns=[*identity_columns, "perplexity"],
+        ]
     )
-    return pd.concat(
-        [metrics.drop(columns="baseline_perplexity"), baselines], ignore_index=True
-    )
+    return pd.concat([fidelity, baselines], ignore_index=True)
 
 
 def livecodebench(
-    *,
-    output_root: str,
-    sampled_run_kind: str,
-    greedy_run_kind: str,
-    bootstrap: config_schemas.BootstrapConfig,
+    problems: pd.DataFrame, *, bootstrap: summaries.Bootstrap
 ) -> pd.DataFrame:
     """Return each variant's LiveCodeBench metrics: means over problems on the sampled runs, and flips on the greedy runs.
 
     Args:
-        output_root: The directory every stage writes under.
-        sampled_run_kind: The LiveCodeBench runs that give pass@k.
-        greedy_run_kind: The LiveCodeBench runs of one response per problem that give the flips.
-        bootstrap: The resamples of the intervals and of the paired comparisons.
+        problems: One row per variant, run and problem, with the identity columns, the
+            `run_name` and the problem measures.
+        bootstrap: The settings of the intervals.
 
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the accuracy, which
@@ -78,11 +47,8 @@ def livecodebench(
             greedy verdict in each direction. A variant with only one kind of run has nulls
             for the other's metrics.
     """
-    problems = pipeline.LIVECODEBENCH_GRADE.collect(
-        output_root=output_root, table=problem_measures.ProblemMeasures
-    )
     sampled = summaries.summarize(
-        problems[problems["run_kind"] == sampled_run_kind],
+        problems[problems["run_name"] == "sampled"],
         unit_column="question_id",
         metrics=[
             summaries.Mean(column="pass@1", name="accuracy", compared=True),
@@ -102,7 +68,7 @@ def livecodebench(
     )
     # With one response per problem, pass@1 is the problem's pass or fail verdict
     greedy = summaries.summarize(
-        problems[problems["run_kind"] == greedy_run_kind],
+        problems[problems["run_name"] == "greedy"],
         unit_column="question_id",
         metrics=[summaries.Flips("pass@1")],
         bootstrap=bootstrap,
@@ -116,17 +82,17 @@ def livecodebench(
 
 
 def swe_bench(
+    tasks: pd.DataFrame,
     *,
-    output_root: str,
     loop_min_repeated_tool_calls: int,
-    bootstrap: config_schemas.BootstrapConfig,
+    bootstrap: summaries.Bootstrap,
 ) -> pd.DataFrame:
     """Return each variant's SWE-bench Verified Mini metrics: how often it solves a task, how its runs fail and the effort of the runs it submits.
 
     Args:
-        output_root: The directory every stage writes under.
+        tasks: One row per variant and task, with the identity columns and the task measures.
         loop_min_repeated_tool_calls: The fewest repeated tool calls in a run that count as a loop.
-        bootstrap: The resamples of the intervals and of the paired comparisons.
+        bootstrap: The settings of the intervals.
 
     Returns:
         pd.DataFrame: One row per variant, with the identity columns, the accuracy,
@@ -138,26 +104,23 @@ def swe_bench(
             and output tokens over them. The accuracy and the two means have their interval
             and difference to BF16.
     """
-    tasks = _with_run_conditions(
-        pipeline.SWE_BENCH_GRADE.collect(
-            output_root=output_root, table=task_measures.TaskMeasures
-        ),
-        loop_min_repeated_tool_calls=loop_min_repeated_tool_calls,
-    )
     return summaries.summarize(
-        tasks,
+        _with_run_conditions(
+            tasks, loop_min_repeated_tool_calls=loop_min_repeated_tool_calls
+        ),
         unit_column="instance_id",
         metrics=[
             summaries.Mean(column="resolved", name="accuracy", compared=True),
             summaries.Flips("resolved"),
-            summaries.Shares(
-                column="exit_reason", categories=task_measures.EXIT_REASONS
+            *(
+                summaries.Mean(
+                    column=f"stopped_by_{reason}", name=f"share_exit_reason_{reason}"
+                )
+                for reason in task_measures.EXIT_REASONS
             ),
             *(
                 summaries.Count(
-                    column="exit_reason",
-                    name=f"num_exit_reason_{reason}",
-                    category=reason,
+                    column=f"stopped_by_{reason}", name=f"num_exit_reason_{reason}"
                 )
                 for reason in task_measures.EXIT_REASONS
             ),
@@ -169,8 +132,8 @@ def swe_bench(
             summaries.Count(column="resolved", name="num_resolved"),
             summaries.Mean(column="empty_submission", name="empty_submission_rate"),
             summaries.Count(column="shared_submission", name="num_shared_submissions"),
-            summaries.Mean("shared_num_model_requests", compared=True),
-            summaries.Mean("shared_output_tokens", compared=True),
+            summaries.Mean(column="shared_num_model_requests", compared=True),
+            summaries.Mean(column="shared_output_tokens", compared=True),
         ],
         bootstrap=bootstrap,
     )
@@ -186,10 +149,11 @@ def _with_run_conditions(
         loop_min_repeated_tool_calls: The fewest repeated tool calls in a run that count as a loop.
 
     Returns:
-        pd.DataFrame: The same rows with the conditions `has_loop`, `has_malformed_tool_call`,
-            `empty_submission` and `shared_submission`, and with `shared_num_model_requests`
-            and `shared_output_tokens`, null unless the submission is shared. A BF16 run shares
-            every submission with itself.
+        pd.DataFrame: The same rows with one condition `stopped_by_<reason>` per exit reason,
+            null when the task has none, with the conditions `has_loop`,
+            `has_malformed_tool_call`, `empty_submission` and `shared_submission`, and with
+            `shared_num_model_requests` and `shared_output_tokens`, null unless the submission
+            is shared. A BF16 run shares every submission with itself.
     """
     submitted = tasks["exit_reason"].eq("submit").fillna(False).astype(bool)
     baseline_submissions = tasks.loc[
@@ -198,6 +162,10 @@ def _with_run_conditions(
     task_keys = pd.MultiIndex.from_frame(tasks[["base_model", "instance_id"]])
     shared = submitted & task_keys.isin(pd.MultiIndex.from_frame(baseline_submissions))
     return tasks.assign(
+        **{
+            f"stopped_by_{reason}": tasks["exit_reason"] == reason
+            for reason in task_measures.EXIT_REASONS
+        },
         has_loop=tasks["num_repeated_tool_calls"] >= loop_min_repeated_tool_calls,
         has_malformed_tool_call=tasks["num_malformed_tool_calls"] > 0,
         empty_submission=submitted & (tasks["outcome"] == "empty_patch"),
@@ -209,18 +177,20 @@ def _with_run_conditions(
 
 def pair_comparisons(
     *,
-    output_root: str,
-    sampled_run_kind: str,
-    pairs: list[config_schemas.VariantPairConfig],
-    bootstrap: config_schemas.BootstrapConfig,
+    problems: pd.DataFrame,
+    tasks: pd.DataFrame,
+    memory: pd.DataFrame,
+    pairs: list[summaries.VariantPair],
+    bootstrap: summaries.Bootstrap,
 ) -> pd.DataFrame:
     """Return each pair's memory and paired accuracy differences, as the larger model minus the smaller.
 
     Args:
-        output_root: The directory every stage writes under.
-        sampled_run_kind: The LiveCodeBench runs that give pass@k.
-        pairs: The variants compared, by name.
-        bootstrap: The resamples of the paired comparisons.
+        problems: One row per variant, run and problem, with the problem measures.
+        tasks: One row per variant and task, with the task measures.
+        memory: One row per variant, with the identity columns and the memory metrics.
+        pairs: The variants compared.
+        bootstrap: The settings of the intervals.
 
     Returns:
         pd.DataFrame: One row per pair, in order, with the variant names `larger` and
@@ -229,42 +199,27 @@ def pair_comparisons(
             prefixed `larger_` and `smaller_`. A value is null while a variant it needs has
             no results.
     """
-    problems = pipeline.LIVECODEBENCH_GRADE.collect(
-        output_root=output_root, table=problem_measures.ProblemMeasures
-    )
-    tasks = pipeline.SWE_BENCH_GRADE.collect(
-        output_root=output_root, table=task_measures.TaskMeasures
-    )
-    livecodebench = summaries.compare_pairs(
-        problems[problems["run_kind"] == sampled_run_kind],
+    frame = summaries.compare_pairs(
+        problems[problems["run_name"] == "sampled"],
         unit_column="question_id",
         value_column="pass@1",
+        name="livecodebench_accuracy_difference",
         pairs=pairs,
         bootstrap=bootstrap,
-    )
-    swe_bench = summaries.compare_pairs(
-        tasks,
-        unit_column="instance_id",
-        value_column="resolved",
-        pairs=pairs,
-        bootstrap=bootstrap,
-    )
-    # Name each difference after its benchmark, as both are of the accuracy
-    frame = livecodebench.rename(
-        columns=lambda column: column.replace(
-            "difference", "livecodebench_accuracy_difference"
-        )
     ).merge(
-        swe_bench.rename(
-            columns=lambda column: column.replace(
-                "difference", "swe_bench_accuracy_difference"
-            )
+        summaries.compare_pairs(
+            tasks,
+            unit_column="instance_id",
+            value_column="resolved",
+            name="swe_bench_accuracy_difference",
+            pairs=pairs,
+            bootstrap=bootstrap,
         ),
         on=["larger", "smaller"],
         validate="one_to_one",
     )
     # Each side's identity, which names it in the table, and its memory
-    variants = memory(output_root=output_root)[
+    variants = memory[
         [*model_variants.ModelVariant.IDENTITY_COLUMNS, "full_context_request_gib"]
     ].rename(columns={"full_context_request_gib": "gib"})
     for side in ("larger", "smaller"):
@@ -274,5 +229,5 @@ def pair_comparisons(
             right_on=f"{side}_variant",
             how="left",
             validate="many_to_one",
-        ).drop(columns=f"{side}_variant")
+        )
     return frame

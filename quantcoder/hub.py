@@ -4,109 +4,106 @@ import huggingface_hub
 
 from quantcoder import model_variants
 
+# The model repo that holds every quantized variant, each on the branch of its name.
+VARIANTS_REPO = "446f6e6e79/quantcoder"
+
 
 def publish_variant(
     *,
+    variant: model_variants.ModelVariant,
     checkpoint_dir: pathlib.Path,
     model_card: str,
     license_path: pathlib.Path,
-    repo_id: str,
-    branch: str,
 ) -> str:
-    """Upload a quantized checkpoint, its model card and its license to its own branch of the variants repo.
+    """Upload a quantized checkpoint, its model card and its license to the variant's branch.
 
     Everything goes in one commit, so the branch never holds weights without their license.
 
     Args:
+        variant: The quantized variant.
         checkpoint_dir: The directory of the saved checkpoint.
         model_card: The text of the card, saved as README.md.
         license_path: The base model's license file, saved as LICENSE.
-        repo_id: The variants repo.
-        branch: The variant's branch, which is the variant's name.
 
     Returns:
         str: The commit the upload created on the branch.
     """
     api = huggingface_hub.HfApi()
-    api.create_repo(repo_id=repo_id, private=True, exist_ok=True)
-    api.create_branch(repo_id=repo_id, branch=branch, exist_ok=True)
+    api.create_repo(repo_id=VARIANTS_REPO, private=True, exist_ok=True)
+    api.create_branch(repo_id=VARIANTS_REPO, branch=variant.name, exist_ok=True)
     # The card and the license replace any README.md or LICENSE the checkpoint was saved with
-    operations = [
-        huggingface_hub.CommitOperationAdd(
-            path_in_repo=path.relative_to(checkpoint_dir).as_posix(),
-            path_or_fileobj=path,
-        )
+    files: dict[str, pathlib.Path | bytes] = {
+        path.relative_to(checkpoint_dir).as_posix(): path
         for path in sorted(checkpoint_dir.rglob("*"))
         if path.is_file()
-        and path.relative_to(checkpoint_dir).as_posix() not in {"README.md", "LICENSE"}
-    ]
-    operations += [
-        huggingface_hub.CommitOperationAdd(
-            path_in_repo="README.md", path_or_fileobj=model_card.encode()
-        ),
-        huggingface_hub.CommitOperationAdd(
-            path_in_repo="LICENSE", path_or_fileobj=license_path
-        ),
-    ]
+    }
+    files |= {"README.md": model_card.encode(), "LICENSE": license_path}
     commit = api.create_commit(
-        repo_id=repo_id,
-        operations=operations,
-        commit_message=f"Upload {branch}",
-        revision=branch,
+        repo_id=VARIANTS_REPO,
+        operations=[
+            huggingface_hub.CommitOperationAdd(
+                path_in_repo=path_in_repo, path_or_fileobj=content
+            )
+            for path_in_repo, content in files.items()
+        ],
+        commit_message=f"Upload {variant.name}",
+        revision=variant.name,
     )
     return commit.oid
 
 
-def download_license(source: model_variants.WeightSource) -> pathlib.Path:
-    """Return the local copy of a model's license file, downloading it if the cache does not hold it.
+def download_license(base_model: model_variants.BaseModel) -> pathlib.Path:
+    """Return the local copy of a base model's license, downloading it if the cache does not hold it.
 
     Args:
-        source: The repo and the commit or branch.
+        base_model: The base model.
 
     Returns:
         Path: The LICENSE file.
     """
     return pathlib.Path(
         huggingface_hub.hf_hub_download(
-            source.repo_id, filename="LICENSE", revision=source.revision
+            base_model.hf_id, filename="LICENSE", revision=base_model.revision
         )
     )
 
 
-def download_weights(source: model_variants.WeightSource) -> pathlib.Path:
-    """Return the local snapshot of a model, downloading it if the cache does not hold it.
+def download_base_weights(base_model: model_variants.BaseModel) -> pathlib.Path:
+    """Return the local snapshot of an official checkpoint, downloading it if the cache does not hold it.
 
     Args:
-        source: The repo and the commit or branch.
+        base_model: The base model.
 
     Returns:
         Path: The snapshot directory. Its name is the commit it holds.
     """
-    return pathlib.Path(
-        huggingface_hub.snapshot_download(
-            source.repo_id,
-            revision=source.revision,
-            allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model"],
-        )
-    )
+    return _download_weights(repo_id=base_model.hf_id, revision=base_model.revision)
 
 
-def download_dataset(*, hf_id: str, revision: str, allow_patterns: str) -> pathlib.Path:
-    """Return the local snapshot of a dataset, downloading it if the cache does not hold it.
+def download_variant_weights(
+    *, variant: model_variants.ModelVariant, base_model: model_variants.BaseModel
+) -> pathlib.Path:
+    """Return the local snapshot of a variant, downloading it if the cache does not hold it.
 
     Args:
-        hf_id: The dataset's Hub id.
-        revision: The pinned dataset commit.
-        allow_patterns: The glob of the files downloaded.
+        variant: The variant.
+        base_model: The base model of the variant.
 
     Returns:
-        Path: The snapshot directory.
+        Path: The snapshot directory, of the official checkpoint when the variant is the
+            baseline. Its name is the commit it holds.
     """
+    if variant.is_baseline:
+        return download_base_weights(base_model)
+    return _download_weights(repo_id=VARIANTS_REPO, revision=variant.name)
+
+
+def _download_weights(*, repo_id: str, revision: str) -> pathlib.Path:
+    """Return the local snapshot of a model repo's weights, config and tokenizer."""
     return pathlib.Path(
         huggingface_hub.snapshot_download(
-            hf_id,
-            repo_type="dataset",
+            repo_id,
             revision=revision,
-            allow_patterns=allow_patterns,
+            allow_patterns=["*.json", "*.safetensors", "*.jinja", "*.txt", "*.model"],
         )
     )

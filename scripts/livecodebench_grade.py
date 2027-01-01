@@ -5,22 +5,20 @@ import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import config_schemas, model_variants
-from quantcoder.benchmarks.livecodebench import problem_measures, response_grades
+from quantcoder import model_variants, runs
+from quantcoder.benchmarks.livecodebench import problem_measures, response_grading
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
 from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
-from quantcoder.runs import pipeline
 
 
 @dataclasses.dataclass
 class LiveCodeBenchGradeConfig:
-    model: config_schemas.ModelConfig = omegaconf.MISSING
-    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
-    livecodebench_run: config_schemas.LiveCodeBenchRunConfig = omegaconf.MISSING
-    problems: config_schemas.LiveCodeBenchProblemsConfig = omegaconf.MISSING
-    num_workers: int = omegaconf.MISSING
-    test_timeout_s: int = omegaconf.MISSING
-    output_root: str = omegaconf.MISSING
+    model: model_variants.BaseModel
+    quantization: model_variants.Quantization
+    problems: livecodebench_problems.ProblemSet
+    run_name: str
+    num_workers: int
+    test_timeout_s: int
 
 
 config_store.ConfigStore.instance().store(
@@ -33,48 +31,49 @@ config_store.ConfigStore.instance().store(
     config_path="../configs",
     config_name="stages/livecodebench_grade",
 )
-def main(config: LiveCodeBenchGradeConfig) -> None:
-    config_schemas.check_complete(config)
+def main(composed_config: omegaconf.DictConfig) -> None:
+    config: LiveCodeBenchGradeConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.from_config(
-        config.model, config.quantization
+    model_variant = model_variants.ModelVariant.of(
+        base_model=config.model, quantization=config.quantization
     )
-    run_kind = config.livecodebench_run.name
+    # Skip the run if it is already graded
+    run = runs.StageRun(
+        stage=runs.Stage.LIVECODEBENCH_GRADE,
+        variant=model_variant,
+        run_name=config.run_name,
+    )
+    if run.is_finished:
+        print(f"Already complete, skipping: {run.dir}")
+        return
+
     # Find the generate run whose responses are graded
-    generate_run = pipeline.LIVECODEBENCH_GENERATE.run_of(
-        output_root=config.output_root, variant=model_variant, run_kind=run_kind
+    generate_run = runs.StageRun(
+        stage=runs.Stage.LIVECODEBENCH_GENERATE,
+        variant=model_variant,
+        run_name=config.run_name,
     )
-    run = pipeline.LIVECODEBENCH_GRADE.run_of(
-        output_root=config.output_root, variant=model_variant, run_kind=run_kind
-    )
-    responses = livecodebench_responses.Responses.load(
-        generate_run.dir / livecodebench_responses.Responses.FILE_NAME
-    )
+    responses = livecodebench_responses.Responses.load(generate_run.dir)
+    problems = livecodebench_problems.load_problems(config.problems)
 
-    # Grade the responses, unless an earlier grading of this run already did
-    if not run.is_finished:
-        problems = livecodebench_problems.load_problems(config.problems)
-        with run.open(
-            config=config,
-            environment={"livecodebench_version": metadata.version("livecodebench")},
-        ) as work_dir:
-            print(f"Grading the responses of {model_variant.name} ({run_kind})")
-            # Run LiveCodeBench's tests on every response, and save the grade of each
-            grades = response_grades.grade_responses(
-                problems=problems,
-                responses=responses,
-                num_workers=config.num_workers,
-                test_timeout_s=config.test_timeout_s,
-            )
-            grades.save(work_dir / response_grades.ResponseGrades.FILE_NAME)
+    with run.open(
+        config=config,
+        environment={"livecodebench_version": metadata.version("livecodebench")},
+    ) as work_dir:
+        print(f"Grading the responses of {model_variant.name} ({config.run_name})")
+        # Run LiveCodeBench's tests on every response, and save the grade of each
+        grades = response_grading.grade_responses(
+            problems=problems,
+            responses=responses,
+            num_workers=config.num_workers,
+            test_timeout_s=config.test_timeout_s,
+        )
+        grades.save(work_dir)
+        # Measure every problem from its responses and their grades
+        problem_measures.ProblemMeasures.of(responses=responses, grades=grades).save(
+            work_dir
+        )
 
-    # Measure every problem from its responses and their grades, again on every grading
-    grades = response_grades.ResponseGrades.load(
-        run.dir / response_grades.ResponseGrades.FILE_NAME
-    )
-    run.save_derived(
-        problem_measures.ProblemMeasures.of(responses=responses, grades=grades)
-    )
     print(f"Run directory: {run.dir}")
 
 

@@ -3,7 +3,5 @@ defaults:
   - /upload_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: ???
-  - /quantization/precision: ???
-  - /hf_repo: quantcoder
+  - /quantization: ???
   - _self_

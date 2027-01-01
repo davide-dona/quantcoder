@@ -3,7 +3,9 @@ import pathlib
 import subprocess
 import sys
 
-from quantcoder import config_schemas, tables
+import pandas as pd
+
+from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
 
 # The run report's id lists, each with the outcome of its tasks: a task is in exactly one.
 _OUTCOMES = {
@@ -15,26 +17,15 @@ _OUTCOMES = {
 }
 
 
-class PatchGrades(tables.ParquetTable):
-    """The grade of the agent's patch for every SWE-bench task, one row per task."""
-
-    FILE_NAME = "patch_grades.parquet"
-    COLUMNS = {
-        "instance_id": "string",
-        "outcome": "string",  # a value of `_OUTCOMES`
-        "resolved": "bool",
-    }
-
-
 def grade_patches(
     *,
-    tasks: config_schemas.SweBenchTasksConfig,
+    tasks: swe_bench_tasks.TaskSet,
     predictions_path: pathlib.Path,
     num_workers: int,
     test_timeout_s: int,
     run_id: str,
     work_dir: pathlib.Path,
-) -> PatchGrades:
+) -> pd.DataFrame:
     """Run the SWE-bench harness on an agent's patches and read the grade of every task.
 
     Args:
@@ -46,7 +37,8 @@ def grade_patches(
         work_dir: The run's directory, under which the harness writes its logs and report.
 
     Returns:
-        PatchGrades: One row per task of the dataset.
+        pd.DataFrame: One row per task of the dataset, with its `instance_id`, its `outcome`,
+            which is a value of `_OUTCOMES`, and whether it is `resolved`.
     """
     subprocess.run(
         [
@@ -72,14 +64,15 @@ def grade_patches(
     return _read_patch_grades(next(work_dir.glob(f"*.{run_id}.json")))
 
 
-def _read_patch_grades(path: pathlib.Path) -> PatchGrades:
+def _read_patch_grades(path: pathlib.Path) -> pd.DataFrame:
     """Read the grade of every task from the run report the SWE-bench harness writes as `<model>.<run_id>.json`.
 
     Args:
         path: The report file.
 
     Returns:
-        PatchGrades: One row per task of the dataset.
+        pd.DataFrame: One row per task of the dataset, with its `instance_id`, its `outcome`,
+            which is a value of `_OUTCOMES`, and whether it is `resolved`.
     """
     report = json.loads(path.read_text())
     rows = [
@@ -91,4 +84,4 @@ def _read_patch_grades(path: pathlib.Path) -> PatchGrades:
         for key, outcome in _OUTCOMES.items()
         for instance_id in report[key]
     ]
-    return PatchGrades.from_rows(rows)
+    return pd.DataFrame(rows)

@@ -3,12 +3,17 @@ defaults:
   - /serve_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: bf16
-  - /quantization/precision: none
-  - /hf_repo: quantcoder
-  - /serving/vllm
-  - /serving/endpoint
-  - /serving/context
+  - /quantization: bf16
+  - /endpoint
   - _self_
 
+vllm:
+  # The most tokens one request holds, prompt and output together.
+  max_model_len: 131072
+  gpu_memory_utilization: 0.9
+  tensor_parallel_size: 1
+  seed: 0
+  tool_call_parser: qwen3_coder
+  # The chat template renders every request with thinking off, unless the request asks otherwise.
+  enable_thinking: false
 startup_timeout_s: 1800

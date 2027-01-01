@@ -1,3 +1,4 @@
+import dataclasses
 import pathlib
 import subprocess
 import sys
@@ -5,42 +6,55 @@ from typing import Any
 
 import yaml
 
-from quantcoder import config_schemas
-from quantcoder.benchmarks.swe_bench import trajectory_measures
+from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
+from quantcoder.benchmarks.swe_bench import trajectories
 from quantcoder.serving import server as vllm_server
+
+
+@dataclasses.dataclass
+class AgentSettings:
+    """How mini-swe-agent is run.
+
+    Attributes:
+        base_config: The mini-swe-agent config the settings below are merged over.
+        request_limit: The most model requests spent on one task.
+        num_workers: The number of tasks solved at once.
+        temperature: The sampling temperature of every request.
+        top_p: The nucleus sampling threshold of every request.
+    """
+
+    base_config: str
+    request_limit: int
+    num_workers: int
+    temperature: float
+    top_p: float
 
 
 def solve_tasks(
     *,
-    agent: config_schemas.AgentConfig,
-    tasks: config_schemas.SweBenchTasksConfig,
-    decoding: config_schemas.DecodingConfig,
-    endpoint: config_schemas.EndpointConfig,
+    agent: AgentSettings,
+    tasks: swe_bench_tasks.TaskSet,
+    endpoint: vllm_server.Endpoint,
     served_model_name: str,
     work_dir: pathlib.Path,
 ) -> int:
     """Run mini-swe-agent on every SWE-bench task with one served variant.
 
-    A batch skips the tasks already in its predictions, so running it again
-    in the same directory resumes an interrupted run.
-
     Args:
         agent: The agent settings.
         tasks: The dataset the tasks are loaded from.
-        decoding: The decoding settings, of which the agent sends the temperature and top-p.
         endpoint: The server as the machine running the agent reaches it.
         served_model_name: The model name the vLLM server serves, which is the variant's name.
         work_dir: The run's directory, which receives the agent's config and the batch's output.
 
     Returns:
-        int: The number of tasks that finished, in this attempt or an earlier one.
+        int: The number of tasks that finished.
     """
     overrides_path = work_dir / "minisweagent.yaml"
     overrides_path.write_text(
         yaml.safe_dump(
             _agent_overrides(
                 agent=agent,
-                decoding=decoding,
                 endpoint=endpoint,
                 served_model_name=served_model_name,
             ),
@@ -67,7 +81,7 @@ def solve_tasks(
         ],
         check=True,
     )
-    return len(trajectory_measures.finished_trajectories(batch_dir(work_dir)))
+    return len(trajectories.measure_trajectories(batch_dir(work_dir)))
 
 
 def batch_dir(run_dir: pathlib.Path) -> pathlib.Path:
@@ -96,9 +110,8 @@ def predictions_path(run_dir: pathlib.Path) -> pathlib.Path:
 
 def _agent_overrides(
     *,
-    agent: config_schemas.AgentConfig,
-    decoding: config_schemas.DecodingConfig,
-    endpoint: config_schemas.EndpointConfig,
+    agent: AgentSettings,
+    endpoint: vllm_server.Endpoint,
     served_model_name: str,
 ) -> dict[str, Any]:
     """Build the mini-swe-agent configuration that is merged over the base config to run one variant.
@@ -112,10 +125,10 @@ def _agent_overrides(
         "model": {
             "model_name": f"hosted_vllm/{served_model_name}",
             "model_kwargs": {
-                "api_base": vllm_server.base_url(endpoint),
+                "api_base": endpoint.base_url,
                 "api_key": "EMPTY",
-                "temperature": decoding.temperature,
-                "top_p": decoding.top_p,
+                "temperature": agent.temperature,
+                "top_p": agent.top_p,
             },
             "cost_tracking": "ignore_errors",
         },

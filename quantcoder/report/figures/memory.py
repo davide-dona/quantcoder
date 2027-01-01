@@ -1,4 +1,3 @@
-import dataclasses
 import pathlib
 
 import matplotlib.pyplot as plt
@@ -10,15 +9,6 @@ from quantcoder.report.figures import style
 
 # The BF16 baseline's marker, a star that stands out from the methods' markers.
 _BASELINE_MARKER = "*"
-
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class _Panel:
-    """One benchmark's panel."""
-
-    # One row per variant, with the identity columns, `accuracy` and its interval.
-    frame: pd.DataFrame
-    title: str
 
 
 def plot_scores_against_memory(
@@ -39,22 +29,13 @@ def plot_scores_against_memory(
         swe_bench: Every variant's SWE-bench metrics, with the interval of the accuracy.
         path: The `.pdf` file written.
     """
-    panels = [
-        _Panel(
-            frame=livecodebench,
-            title=names.BENCHMARK_NAMES["livecodebench"],
-        ),
-        _Panel(
-            frame=swe_bench,
-            title=names.BENCHMARK_NAMES["swe_bench"],
-        ),
-    ]
+    panels = {"livecodebench": livecodebench, "swe_bench": swe_bench}
     with style.paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
         figure,
         axes,
     ):
-        for axis, panel in zip(axes, panels, strict=True):
-            frame = panel.frame.merge(
+        for axis, (benchmark, scores) in zip(axes, panels.items(), strict=True):
+            frame = scores.merge(
                 memory[["variant", "full_context_request_gib"]], on="variant"
             )
             for base_model in names.MODEL_NAMES:
@@ -63,7 +44,7 @@ def plot_scores_against_memory(
                     rows=frame[frame["base_model"] == base_model],
                     color=style.MODEL_COLORS[base_model],
                 )
-            axis.set_title(panel.title)
+            axis.set_title(names.BENCHMARK_NAMES[benchmark])
             # Every panel spans every served variant, so the panels share one x range.
             _set_memory_axis(axis, memory_gib=memory["full_context_request_gib"])
             style.style_axis(axis)

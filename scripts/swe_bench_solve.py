@@ -6,20 +6,19 @@ import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import config_schemas, model_variants
+from quantcoder import model_variants, runs
 from quantcoder.benchmarks.swe_bench import agent
-from quantcoder.runs import pipeline
+from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
+from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
 class SweBenchSolveConfig:
-    model: config_schemas.ModelConfig = omegaconf.MISSING
-    quantization: config_schemas.QuantizationConfig = omegaconf.MISSING
-    decoding: config_schemas.DecodingConfig = omegaconf.MISSING
-    endpoint: config_schemas.EndpointConfig = omegaconf.MISSING
-    tasks: config_schemas.SweBenchTasksConfig = omegaconf.MISSING
-    agent: config_schemas.AgentConfig = omegaconf.MISSING
-    output_root: str = omegaconf.MISSING
+    model: model_variants.BaseModel
+    quantization: model_variants.Quantization
+    endpoint: vllm_server.Endpoint
+    tasks: swe_bench_tasks.TaskSet
+    agent: agent.AgentSettings
 
 
 config_store.ConfigStore.instance().store(
@@ -30,44 +29,39 @@ config_store.ConfigStore.instance().store(
 @hydra.main(
     version_base=None, config_path="../configs", config_name="stages/swe_bench_solve"
 )
-def main(config: SweBenchSolveConfig) -> None:
-    config_schemas.check_complete(config)
+def main(composed_config: omegaconf.DictConfig) -> None:
+    config: SweBenchSolveConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.from_config(
-        config.model, config.quantization
+    model_variant = model_variants.ModelVariant.of(
+        base_model=config.model, quantization=config.quantization
     )
     # Skip the variant if its batch already finished
-    run = pipeline.SWE_BENCH_SOLVE.run_of(
-        output_root=config.output_root, variant=model_variant
-    )
+    run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=model_variant)
     if run.is_finished:
         print(f"Already complete, skipping: {run.dir}")
         return
 
-    with run.resume(
+    with run.open(
         config=config,
         environment={"mini_swe_agent_version": metadata.version("mini-swe-agent")},
     ) as work_dir:
         print(
             f"Running mini-swe-agent with {model_variant.name} on {config.tasks.hf_id}"
         )
-        # Run mini-swe-agent on every task against the variant's server, resuming a partial batch
+        # Run mini-swe-agent on every task against the variant's server
         num_finished = agent.solve_tasks(
             agent=config.agent,
             tasks=config.tasks,
-            decoding=config.decoding,
             endpoint=config.endpoint,
             served_model_name=model_variant.name,
             work_dir=work_dir,
         )
-        # Keep the run partial until every task of the dataset finished
+        # Fail the run unless every task of the dataset finished
         num_tasks = len(
             datasets.load_dataset(config.tasks.hf_id, split=config.tasks.split)
         )
         if num_finished < num_tasks:
-            raise RuntimeError(
-                f"{num_finished} of {num_tasks} tasks finished; run again to resume"
-            )
+            raise RuntimeError(f"{num_finished} of {num_tasks} tasks finished")
 
     print(f"Run directory: {run.dir}")
 

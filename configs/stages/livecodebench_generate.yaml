@@ -3,11 +3,10 @@ defaults:
   - /livecodebench_generate_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: bf16
-  - /quantization/precision: none
-  - /serving/endpoint
+  - /quantization: bf16
+  - /endpoint
   - /livecodebench_run: sampled
-  - /livecodebench_problems@problems: release_v6
+  - /livecodebench_problems
   - _self_
 
 max_output_tokens: 32768

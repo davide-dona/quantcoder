@@ -3,11 +3,11 @@ defaults:
   - /livecodebench_grade_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: bf16
-  - /quantization/precision: none
-  - /livecodebench_run: sampled
-  - /livecodebench_problems@problems: release_v6
+  - /quantization: bf16
+  - /livecodebench_problems
   - _self_
 
+# The livecodebench_run whose responses are graded.
+run_name: sampled
 num_workers: 8
 test_timeout_s: 6

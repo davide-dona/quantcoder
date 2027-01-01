@@ -10,10 +10,10 @@ _DTYPE_BYTES = {"float32": 4, "bfloat16": 2, "float16": 2}
 _CACHE_DTYPE_BYTES = _DTYPE_BYTES["bfloat16"]
 
 
-class MemoryMetrics(tables.JsonRowTable):
+class MemoryMetrics(tables.Table):
     """The GPU memory a variant needs to serve one request at its full context."""
 
-    FILE_NAME = "memory_metrics.json"
+    FILE_NAME = "memory_metrics.jsonl"
     COLUMNS = {
         "loaded_weights_gib": "float64",
         "full_context_cache_gib": "float64",

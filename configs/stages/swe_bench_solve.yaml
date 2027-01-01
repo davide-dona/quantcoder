@@ -3,11 +3,9 @@ defaults:
   - /swe_bench_solve_schema
   - /stages/_defaults
   - /models: ???
-  - /quantization/method: bf16
-  - /quantization/precision: none
-  - /serving/decoding: greedy
-  - /serving/endpoint
-  - /swe_bench_tasks@tasks: verified_mini
+  - /quantization: bf16
+  - /endpoint
+  - /swe_bench_tasks
   - _self_
 
 agent:
@@ -15,3 +13,6 @@ agent:
   base_config: swebench.yaml
   request_limit: 250
   num_workers: 8
+  # Greedy decoding, as on the leaderboard.
+  temperature: 0.0
+  top_p: 1.0

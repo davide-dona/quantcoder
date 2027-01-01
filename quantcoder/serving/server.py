@@ -10,25 +10,46 @@ import urllib.error
 import urllib.request
 from typing import Self
 
-from quantcoder import config_schemas
 from quantcoder.serving import request_log
 
 
-def base_url(endpoint: config_schemas.EndpointConfig) -> str:
-    """Return the OpenAI-compatible endpoint of the server.
+@dataclasses.dataclass
+class Endpoint:
+    """Where clients reach the server."""
 
-    Args:
-        endpoint: Where the server listens.
+    host: str
+    port: int
 
-    Returns:
-        str: The endpoint, such as `http://127.0.0.1:8000/v1`.
+    @property
+    def root_url(self) -> str:
+        """The server's address, such as `http://127.0.0.1:8000`."""
+        return f"http://{self.host}:{self.port}"
+
+    @property
+    def base_url(self) -> str:
+        """The OpenAI-compatible API of the server, such as `http://127.0.0.1:8000/v1`."""
+        return f"{self.root_url}/v1"
+
+
+@dataclasses.dataclass
+class VllmSettings:
+    """The vLLM settings every variant is served with.
+
+    Attributes:
+        max_model_len: The most tokens one request holds, prompt and output together.
+        gpu_memory_utilization: The share of each GPU's memory vLLM may use.
+        tensor_parallel_size: The number of GPUs the model is split over.
+        seed: The server's default sampling seed.
+        tool_call_parser: The vLLM parser that reads the model's tool calls.
+        enable_thinking: Whether the chat template turns thinking on by default.
     """
-    return f"{_root_url(endpoint)}/v1"
 
-
-def _root_url(endpoint: config_schemas.EndpointConfig) -> str:
-    """Return the server's address, such as `http://127.0.0.1:8000`."""
-    return f"http://{endpoint.host}:{endpoint.port}"
+    max_model_len: int
+    gpu_memory_utilization: float
+    tensor_parallel_size: int
+    seed: int
+    tool_call_parser: str
+    enable_thinking: bool
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -36,7 +57,7 @@ class VllmServer:
     """A running vLLM server for one variant."""
 
     process: subprocess.Popen
-    endpoint: config_schemas.EndpointConfig
+    endpoint: Endpoint
     log_path: pathlib.Path
 
     @classmethod
@@ -45,9 +66,8 @@ class VllmServer:
         *,
         weights_dir: pathlib.Path,
         served_model_name: str,
-        vllm: config_schemas.VllmConfig,
-        endpoint: config_schemas.EndpointConfig,
-        context: config_schemas.ContextConfig,
+        vllm: VllmSettings,
+        endpoint: Endpoint,
         log_path: pathlib.Path,
         request_log_path: pathlib.Path,
     ) -> Self:
@@ -58,8 +78,7 @@ class VllmServer:
             served_model_name: The model name clients send.
             vllm: The server settings.
             endpoint: Where the server listens.
-            context: The context length of every request.
-            log_path: The directory the server writes its stdout and stderr to.
+            log_path: The file the server writes its stdout and stderr to.
             request_log_path: The JSONL file the server appends a row to for each request.
 
         Returns:
@@ -76,7 +95,7 @@ class VllmServer:
             "--port",
             str(endpoint.port),
             "--max-model-len",
-            str(context.max_model_len),
+            str(vllm.max_model_len),
             "--gpu-memory-utilization",
             str(vllm.gpu_memory_utilization),
             "--tensor-parallel-size",
@@ -106,18 +125,13 @@ class VllmServer:
             )
         return cls(process=process, endpoint=endpoint, log_path=log_path)
 
-    @property
-    def base_url(self) -> str:
-        """The OpenAI-compatible endpoint clients call."""
-        return base_url(self.endpoint)
-
     def wait_until_ready(self, timeout_s: float) -> None:
         """Block until the server answers its health check.
 
         Args:
             timeout_s: How long to wait before giving up.
         """
-        health_url = f"{_root_url(self.endpoint)}/health"
+        health_url = f"{self.endpoint.root_url}/health"
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
             if self.process.poll() is not None:

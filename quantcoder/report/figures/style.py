@@ -155,9 +155,8 @@ def paper_figure(
         ncols: The number of columns of panels.
         **subplot_kwargs: Further keywords of `plt.subplots`, such as `sharey`.
 
-    Returns:
-        Iterator[tuple[plt.Figure, np.ndarray]]: The figure and its panels, to draw on inside
-            the block.
+    Yields:
+        tuple[plt.Figure, np.ndarray]: The figure and its panels, to draw on inside the block.
     """
     # NeurIPS sets its text 5.5 in wide.
     text_width_in = 5.5

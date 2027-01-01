@@ -1,74 +1,54 @@
-from __future__ import annotations
+import math
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+import torch
+import torch.nn.functional as F
+import tqdm
+import transformers
+from jaxtyping import Float, Float64, Int
 
-from quantcoder import tables
-
-if TYPE_CHECKING:
-    import torch
-    import transformers
-    from jaxtyping import Float, Float64, Int
+from quantcoder.benchmarks.fidelity import fidelity_metrics
 
 
-class SequenceMeasures(tables.ParquetTable):
-    """One row per held-out sequence, with sums over its next-token predictions under both models."""
-
-    FILE_NAME = "sequence_measures.parquet"
-    COLUMNS = {
-        # the sequence's row in the corpus as published, before the shuffle
-        "corpus_index": "int64",
-        # number of next-token predictions in the sequence
-        "num_predictions": "int64",
-        # negative log-likelihood of the text under each model, in nats
-        "baseline_nll": "float64",
-        "variant_nll": "float64",
-        # KL(baseline || variant) between the two next-token distributions, in nats
-        "kl_divergence": "float64",
-        # token flips: predictions where the two models rank a different token first
-        "num_token_flips": "int64",
-    }
-
-
-def compare_sequences(
+def compare_models(
     *,
     baseline: transformers.PreTrainedModel,
     variant: transformers.PreTrainedModel,
-    corpus_indices: list[int],
     input_ids: list[list[int]],
-    on_sequence: Callable[[], None],
-) -> SequenceMeasures:
+) -> fidelity_metrics.FidelityMetrics:
     """Compare the next-token distributions of two models at every position of every sequence.
 
     The KL divergence is computed over the whole vocabulary. The two models may sit on
-    different devices. Returns the sums of each sequence, which can be summarized later
-    to get the average KL divergence and token flip rate per prediction.
+    different devices.
 
     Args:
         baseline: The BF16 model.
         variant: The quantized model.
-        corpus_indices: The corpus index of each sequence.
         input_ids: The token ids of each sequence.
-        on_sequence: Called after each sequence, to report progress.
 
     Returns:
-        SequenceMeasures: One row per sequence.
+        FidelityMetrics: The averages over every prediction of every sequence.
     """
-    import torch
-
-    rows = []
     with torch.inference_mode():
-        for corpus_index, sequence_ids in zip(corpus_indices, input_ids, strict=True):
-            rows.append(
-                {
-                    "corpus_index": corpus_index,
-                    **_compare_sequence(
-                        baseline=baseline, variant=variant, input_ids=sequence_ids
-                    ),
-                }
+        sums = sum(
+            _compare_sequence(
+                baseline=baseline, variant=variant, input_ids=sequence_ids
             )
-            on_sequence()
-    return SequenceMeasures.from_rows(rows)
+            for sequence_ids in tqdm.tqdm(input_ids, unit="sequence")
+        )
+    num_predictions = sum(len(sequence_ids) - 1 for sequence_ids in input_ids)
+    baseline_nll, variant_nll, kl_divergence, token_flip_rate = (
+        sums / num_predictions
+    ).tolist()
+    return fidelity_metrics.FidelityMetrics.from_rows(
+        [
+            {
+                "perplexity": math.exp(variant_nll),
+                "kl_divergence": kl_divergence,
+                "token_flip_rate": token_flip_rate,
+                "baseline_perplexity": math.exp(baseline_nll),
+            }
+        ]
+    )
 
 
 def _compare_sequence(
@@ -76,7 +56,7 @@ def _compare_sequence(
     baseline: transformers.PreTrainedModel,
     variant: transformers.PreTrainedModel,
     input_ids: list[int],
-) -> dict[str, Any]:
+) -> Float64[torch.Tensor, "4"]:
     """Compare the two models' next-token predictions on one sequence and sum them up.
 
     The positions are taken in chunks of 256, so only one chunk of the full-vocabulary
@@ -88,17 +68,12 @@ def _compare_sequence(
         input_ids: The token ids of the sequence.
 
     Returns:
-        dict[str, Any]: The sequence's columns of SequenceMeasures, all but corpus_index.
+        Float64[Tensor, "4"]: The sums of `_compare_chunk` over the sequence.
     """
-    import torch
-
-    # Compute the logits of both models at every position
     baseline_logits = _next_token_logits(model=baseline, input_ids=input_ids)
     variant_logits = _next_token_logits(model=variant, input_ids=input_ids)
     targets = torch.tensor(input_ids[1:], device=baseline_logits.device).unsqueeze(1)
-
-    # Sum the NLLs, KL divergence and token flips over the sequence in chunks of 256 positions
-    sums = sum(
+    return sum(
         _compare_chunk(
             baseline_logits=baseline_chunk,
             variant_logits=variant_chunk,
@@ -111,14 +86,6 @@ def _compare_sequence(
             strict=True,
         )
     )
-    baseline_nll, variant_nll, kl_divergence, num_token_flips = sums.tolist()
-    return {
-        "num_predictions": len(input_ids) - 1,
-        "baseline_nll": baseline_nll,
-        "variant_nll": variant_nll,
-        "kl_divergence": kl_divergence,
-        "num_token_flips": int(num_token_flips),
-    }
 
 
 def _next_token_logits(
@@ -135,8 +102,6 @@ def _next_token_logits(
     Returns:
         Float[Tensor, "P V"]: The logits on the model's device, P = T - 1 rows over the vocabulary.
     """
-    import torch
-
     return model(torch.tensor([input_ids], device=model.device)).logits[0, :-1]
 
 
@@ -145,7 +110,7 @@ def _compare_chunk(
     baseline_logits: Float[torch.Tensor, "C V"],
     variant_logits: Float[torch.Tensor, "C V"],
     targets: Int[torch.Tensor, "C 1"],
-) -> Float64[torch.Tensor, "4"]:  # noqa: UP037 (a jaxtyping shape, not a forward reference)
+) -> Float64[torch.Tensor, "4"]:
     """Compare the two models' next-token predictions at a chunk of positions.
 
     Args:
@@ -157,9 +122,6 @@ def _compare_chunk(
         Float64[Tensor, "4"]: The baseline NLL, variant NLL, KL(baseline || variant)
             in nats and the number of token flips, on the baseline's device.
     """
-    import torch
-    import torch.nn.functional as F
-
     baseline_log_probs = torch.log_softmax(baseline_logits.float(), dim=-1)
     variant_log_probs = torch.log_softmax(
         variant_logits.to(baseline_logits.device).float(), dim=-1
