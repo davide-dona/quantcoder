@@ -23,7 +23,7 @@ METRIC_NAMES = {
     "kl_divergence": "KL divergence",
     "token_flip_rate": "Token flip rate",
 }
-# The names of the errors of a LiveCodeBench response, keyed like `OUTCOMES` without `passed`.
+# The names of the errors of a LiveCodeBench generation, keyed like `OUTCOMES` without `passed`.
 ERROR_NAMES = {
     "output_limit": "Output limit",
     "no_code": "No code",

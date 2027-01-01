@@ -5,7 +5,7 @@ defaults:
   - /model: ???
   - /quantization: bf16
   - /endpoint
-  - /livecodebench_run: sampled
+  - /livecodebench_generation: sampled
   - /livecodebench_problems
   - _self_
 

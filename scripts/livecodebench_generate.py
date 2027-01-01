@@ -7,8 +7,8 @@ import openai
 from hydra.core import config_store
 
 from quantcoder import model_variants, runs
+from quantcoder.benchmarks.livecodebench import generation
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
-from quantcoder.benchmarks.livecodebench import response_generation
 from quantcoder.serving import server as vllm_server
 
 
@@ -17,7 +17,7 @@ class LiveCodeBenchGenerateConfig:
     model: model_variants.BaseModel
     quantization: model_variants.Quantization
     endpoint: vllm_server.Endpoint = runs.execution_field()
-    livecodebench_run: response_generation.LiveCodeBenchRun
+    livecodebench_generation: generation.GenerationSetup
     livecodebench_problems: livecodebench_problems.ProblemSet
     max_output_tokens: int
     seed: int
@@ -41,19 +41,19 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     model_variant = model_variants.ModelVariant.of(
         base_model=config.model, quantization=config.quantization
     )
-    livecodebench_run = config.livecodebench_run
+    generation_setup = config.livecodebench_generation
     # Skip the run if this variant already has one of this kind
     run = runs.StageRun(
         stage=runs.Stage.LIVECODEBENCH_GENERATE,
         variant=model_variant,
-        run_name=livecodebench_run.name,
+        run_name=generation_setup.name,
     )
     if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 
     # Load the problems of the date window, and a client of the variant's server
-    problems = livecodebench_problems.load_problems(config.livecodebench_problems)
+    problems = config.livecodebench_problems.load()
     client = openai.OpenAI(
         base_url=config.endpoint.base_url,
         api_key="EMPTY",
@@ -66,21 +66,21 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
         print(
-            f"{model_variant.name}: {len(problems)} problems x {livecodebench_run.num_responses} "
-            f"responses ({livecodebench_run.name})"
+            f"{model_variant.name}: {len(problems)} problems x {generation_setup.num_generations} "
+            f"generations ({generation_setup.name})"
         )
-        # Ask the server for the responses to every problem, and save them ungraded
-        responses = response_generation.generate_responses(
+        # Ask the server for the generations for every problem, and save them ungraded
+        generations = generation.generate_code(
             problems=problems,
             client=client,
             model=model_variant.name,
-            decoding=livecodebench_run.decoding,
+            decoding=generation_setup.decoding,
             max_output_tokens=config.max_output_tokens,
-            num_responses=livecodebench_run.num_responses,
+            num_generations=generation_setup.num_generations,
             seed=config.seed,
             num_workers=config.num_workers,
         )
-        responses.save(work_dir)
+        generations.save(work_dir)
 
     print(f"Run directory: {run.dir}")
 

@@ -6,12 +6,7 @@ import omegaconf
 from hydra.core import config_store
 
 from quantcoder import model_variants, runs
-from quantcoder.benchmarks.swe_bench import (
-    agent,
-    patch_grades,
-    task_measures,
-    trajectories,
-)
+from quantcoder.benchmarks.swe_bench import agent, grading, task_results, trajectories
 from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
 from quantcoder.serving import request_log
 
@@ -46,7 +41,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         return
 
     # Download the tasks at their pinned commit
-    tasks_dir = swe_bench_tasks.download_tasks(config.swe_bench_tasks)
+    tasks_dir = config.swe_bench_tasks.download()
     # Find the solve run whose patches and trajectories are graded
     solve_run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=model_variant)
     with run.open(
@@ -55,7 +50,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     ) as work_dir:
         print(f"Grading the patches of {model_variant.name}")
         # Run the SWE-bench harness on the patches, which keeps its report in the run
-        grades = patch_grades.grade_patches(
+        grades = grading.grade_patches(
             tasks_dir=tasks_dir,
             split=config.swe_bench_tasks.split,
             predictions_path=agent.predictions_path(solve_run.dir),
@@ -65,7 +60,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             work_dir=work_dir,
         )
         # Join each grade with the task's trajectory and the requests the variant's servers logged
-        task_measures.TaskMeasures.of(
+        task_results.TaskResults.of(
             grades=grades,
             trajectories=trajectories.measure_trajectories(
                 agent.batch_dir(solve_run.dir)

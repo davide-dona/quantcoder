@@ -6,6 +6,18 @@ import pandas as pd
 
 from quantcoder.serving import request_log
 
+# Why the agent stopped on a task: it submitted, it hit the per-task request limit or the
+# context window, its responses failed too many times in a row to make a valid tool call,
+# the model took too long to finish one response, or anything else.
+EXIT_REASONS = (
+    "submit",
+    "request_limit",
+    "context_limit",
+    "format_errors",
+    "response_timeout",
+    "other",
+)
+
 
 def measure_trajectories(batch_dir: pathlib.Path) -> pd.DataFrame:
     """Measure the trajectory of every finished task in a mini-swe-agent batch's output directory.
@@ -15,9 +27,9 @@ def measure_trajectories(batch_dir: pathlib.Path) -> pd.DataFrame:
 
     Returns:
         pd.DataFrame: One row per task whose trajectory has an exit status, with its
-            `instance_id`, its `exit_status`, the `prompt_key` that ties it to its requests in
-            the server's log, and the number of tool calls executed, of malformed and repeated
-            ones, and of model requests.
+            `instance_id`, its `exit_status`, its `exit_reason`, which is one of `EXIT_REASONS`,
+            the `prompt_key` that ties it to its requests in the server's log, and the number of
+            tool calls executed, of malformed and repeated ones, and of model requests.
     """
     rows = []
     for path in sorted(batch_dir.glob("*/*.traj.json")):
@@ -34,7 +46,7 @@ def measure_trajectories(batch_dir: pathlib.Path) -> pd.DataFrame:
 def _measure_trajectory(
     trajectory: dict[str, Any], *, instance_id: str
 ) -> dict[str, Any]:
-    """Reduce one task's trajectory to its measures.
+    """Reduce one task's trajectory to its results.
 
     mini-swe-agent keeps a model response only when it parses into at least one valid tool
     call. Otherwise it appends a message flagged as a format error, before asking the model
@@ -59,6 +71,7 @@ def _measure_trajectory(
         "instance_id": instance_id,
         "prompt_key": request_log.prompt_key(messages),
         "exit_status": info["exit_status"],
+        "exit_reason": _exit_reason(info["exit_status"]),
         "num_tool_calls": len(tool_calls),
         "num_malformed_tool_calls": sum(
             message.get("extra", {}).get("interrupt_type") == "FormatError"
@@ -70,3 +83,32 @@ def _measure_trajectory(
         ),
         "num_model_requests": info["model_stats"]["api_calls"],
     }
+
+
+def _exit_reason(exit_status: str) -> str:
+    """Return which of `EXIT_REASONS` a mini-swe-agent exit status records.
+
+    When an exception stops the agent, mini-swe-agent submits no patch and records the
+    exception's class name as the status.
+
+    Args:
+        exit_status: The exit status of one task's trajectory, such as `Submitted` or `LimitsExceeded`.
+
+    Returns:
+        str: The reason.
+    """
+    match exit_status:
+        case "Submitted":
+            return "submit"
+        # The per-task request limit, as the cost limit never triggers on a local model
+        case "LimitsExceeded":
+            return "request_limit"
+        case "ContextWindowExceededError":
+            return "context_limit"
+        case "RepeatedFormatError":
+            return "format_errors"
+        # LiteLLM's timeout on a model request, not the container's on a command
+        case "Timeout":
+            return "response_timeout"
+        case _:
+            return "other"

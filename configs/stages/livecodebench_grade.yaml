@@ -4,8 +4,8 @@ defaults:
   - /stages/_defaults
   - /model: ???
   - /quantization: bf16
-  # The run whose responses are graded.
-  - /livecodebench_run: sampled
+  # The setup whose generations are graded.
+  - /livecodebench_generation: sampled
   - /livecodebench_problems
   - _self_
 

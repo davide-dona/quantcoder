@@ -3,4 +3,4 @@ defaults:
   - _self_
 
 name: sampled
-num_responses: 10
+num_generations: 10

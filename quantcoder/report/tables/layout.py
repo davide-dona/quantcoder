@@ -6,7 +6,7 @@ import pandas as pd
 
 from quantcoder.report import names
 
-# A cell with no value, as for a measure relative to the baseline on the baseline's own row.
+# A cell with no value, as for a metric relative to the baseline on the baseline's own row.
 _EMPTY = "-"
 
 

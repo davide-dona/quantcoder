@@ -32,7 +32,7 @@ class VariantPair:
 
 
 class Metric(abc.ABC):
-    """A metric that summarizes a per-unit measure, a unit being a problem or a task."""
+    """A metric that summarizes a per-unit result, a unit being a problem or a task."""
 
     @property
     @abc.abstractmethod
@@ -58,7 +58,7 @@ class Metric(abc.ABC):
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class Mean(Metric):
-    """The mean of a per-unit measure over the units that have a value.
+    """The mean of a per-unit result over the units that have a value.
 
     Attributes:
         column: The per-unit column averaged.
@@ -84,7 +84,7 @@ class Mean(Metric):
     def summarize(
         self, units: pd.DataFrame, *, baseline: pd.DataFrame, bootstrap: Bootstrap
     ) -> dict[str, float]:
-        """Average the measure, with its interval and difference to the baseline when it is compared.
+        """Average the result, with its interval and difference to the baseline when it is compared.
 
         Args:
             units: The variant's rows, indexed by unit.
@@ -190,7 +190,7 @@ def summarize(
     metrics: list[Metric],
     bootstrap: Bootstrap,
 ) -> pd.DataFrame:
-    """Summarize each variant's per-unit measures into one row of metrics.
+    """Summarize each variant's per-unit results into one row of metrics.
 
     A bootstrap resamples the units. A difference to the baseline resamples the per-unit
     differences over the units both were scored on, so the pairing between the two models is kept.
@@ -239,12 +239,12 @@ def compare_pairs(
     pairs: list[VariantPair],
     bootstrap: Bootstrap,
 ) -> pd.DataFrame:
-    """Compare the two variants of each pair on a per-unit measure, as the larger model minus the smaller.
+    """Compare the two variants of each pair on a per-unit result, as the larger model minus the smaller.
 
     Args:
         units: One row per variant and unit, with `variant`, `unit_column` and `value_column`.
         unit_column: The column that names the unit, such as `instance_id`.
-        value_column: The per-unit measure compared, such as `resolved`.
+        value_column: The per-unit result compared, such as `resolved`.
         name: The column the difference is returned in.
         pairs: The variants compared.
         bootstrap: The settings of the intervals.
@@ -274,11 +274,11 @@ def _interval_columns(name: str) -> list[str]:
 
 
 def _paired_differences(variant: pd.Series, *, baseline: pd.Series) -> pd.Series:
-    """Subtract a baseline's measure from a variant's, unit by unit.
+    """Subtract a baseline's result from a variant's, unit by unit.
 
     Args:
-        variant: The variant's measure, indexed by unit.
-        baseline: The baseline's measure, indexed by unit.
+        variant: The variant's results, indexed by unit.
+        baseline: The baseline's results, indexed by unit.
 
     Returns:
         pd.Series: The differences, over the units where neither is null.

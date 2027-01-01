@@ -33,7 +33,7 @@ def write_pairs_table(frame: pd.DataFrame, *, path: pathlib.Path) -> None:
     """Write the table of the RQ2 pairs, one row per pair with its two variants on the left.
 
     Args:
-        frame: One row per pair, as `metrics.pair_comparisons` returns it.
+        frame: One row per pair, as `comparisons.pair_comparisons` returns it.
         path: The `.tex` file written.
     """
     layout.write_table(

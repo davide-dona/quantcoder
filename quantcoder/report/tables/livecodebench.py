@@ -1,4 +1,4 @@
-from quantcoder.benchmarks.livecodebench import problem_measures
+from quantcoder.benchmarks.livecodebench import problem_results
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
@@ -11,7 +11,7 @@ LIVECODEBENCH_COLUMNS = [
         layout.Column.percent(
             header=f"pass@{k}", column=f"pass@{k}", with_interval=True
         )
-        for k in problem_measures.PASS_AT_KS
+        for k in problem_results.PASS_AT_KS
         if k != 1
     ),
     layout.ColumnGroup(
@@ -22,7 +22,7 @@ LIVECODEBENCH_COLUMNS = [
         ],
     ),
 ]
-# The share of the sampled LiveCodeBench responses that are correct, and of each error.
+# The share of the sampled LiveCodeBench generations that are correct, and of each error.
 LIVECODEBENCH_ERRORS_COLUMNS = [
     layout.Column.percent(header=names.METRIC_NAMES["accuracy"], column="accuracy"),
     layout.ColumnGroup(

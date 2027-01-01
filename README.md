@@ -43,11 +43,11 @@ The 27B model in BF16 needs two GPUs, set with `vllm.tensor_parallel_size=2`.
 
 ### 3. Run the benchmarks
 
-LiveCodeBench asks for the solution of a programming problem in a single response. It runs twice per model: `sampled` draws ten responses per problem and gives the accuracy, and `greedy` draws one and shows which problems change verdict against BF16.
+LiveCodeBench asks for the solution of a programming problem in a single generation. It runs twice per model: `sampled` draws ten generations per problem and gives the accuracy, and `greedy` draws one and shows which problems change verdict against BF16.
 
 ```bash
-uv run --frozen --group livecodebench scripts/livecodebench_generate.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_run=sampled
-uv run --frozen --group livecodebench scripts/livecodebench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_run=sampled
+uv run --frozen --group livecodebench scripts/livecodebench_generate.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_generation=sampled
+uv run --frozen --group livecodebench scripts/livecodebench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_generation=sampled
 ```
 
 SWE-bench Verified Mini gives an agent 50 real GitHub issues to fix. The agent runs each task in a Singularity container, and the grading harness needs Docker:

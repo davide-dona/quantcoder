@@ -45,7 +45,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         return
 
     # Download the tasks at their pinned commit
-    tasks_dir = swe_bench_tasks.download_tasks(config.swe_bench_tasks)
+    tasks_dir = config.swe_bench_tasks.download()
     with run.open(
         config=config,
         environment={"mini_swe_agent_version": metadata.version("mini-swe-agent")},

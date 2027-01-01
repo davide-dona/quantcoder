@@ -6,7 +6,10 @@ import tqdm
 import transformers
 from jaxtyping import Float, Float64, Int
 
-from quantcoder.benchmarks.fidelity import fidelity_metrics
+from quantcoder.benchmarks.fidelity import metrics as fidelity_metrics
+
+# Positions compared at a time, which bounds the memory the float32 distributions take
+_CHUNK_SIZE = 512
 
 
 def compare_models(
@@ -28,6 +31,7 @@ def compare_models(
     Returns:
         FidelityMetrics: The averages over every prediction of every sequence.
     """
+    # Compare all the sequences, summing the partial results
     with torch.inference_mode():
         sums = sum(
             _compare_sequence(
@@ -35,6 +39,7 @@ def compare_models(
             )
             for sequence_ids in tqdm.tqdm(input_ids, unit="sequence")
         )
+    # Average the sums over every prediction of every sequence
     num_predictions = sum(len(sequence_ids) - 1 for sequence_ids in input_ids)
     baseline_nll, variant_nll, kl_divergence, token_flip_rate = (
         sums / num_predictions
@@ -59,7 +64,7 @@ def _compare_sequence(
 ) -> Float64[torch.Tensor, "4"]:
     """Compare the two models' next-token predictions on one sequence and sum them up.
 
-    The positions are taken in chunks of 256, so only one chunk of the full-vocabulary
+    The positions are taken in chunks of `_CHUNK_SIZE`, so only one chunk of the full-vocabulary
     distributions is held in float32 at a time.
 
     Args:
@@ -73,6 +78,7 @@ def _compare_sequence(
     baseline_logits = _next_token_logits(model=baseline, input_ids=input_ids)
     variant_logits = _next_token_logits(model=variant, input_ids=input_ids)
     targets = torch.tensor(input_ids[1:], device=baseline_logits.device).unsqueeze(1)
+    # Break down the comparison in chunks and sum the results
     return sum(
         _compare_chunk(
             baseline_logits=baseline_chunk,
@@ -80,9 +86,9 @@ def _compare_sequence(
             targets=target_chunk,
         )
         for baseline_chunk, variant_chunk, target_chunk in zip(
-            baseline_logits.split(256),
-            variant_logits.split(256),
-            targets.split(256),
+            baseline_logits.split(_CHUNK_SIZE),
+            variant_logits.split(_CHUNK_SIZE),
+            targets.split(_CHUNK_SIZE),
             strict=True,
         )
     )

@@ -3,4 +3,4 @@ defaults:
   - _self_
 
 name: greedy
-num_responses: 1
+num_generations: 1

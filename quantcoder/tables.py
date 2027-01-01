@@ -41,7 +41,7 @@ class Table:
         Args:
             run_dir: The directory the run writes its files into.
         """
-        # 15 decimals, the most pandas writes, as its default of 10 would round the measures
+        # 15 decimals, the most pandas writes, as its default of 10 would round the results
         self.frame.to_json(
             run_dir / self.FILE_NAME, orient="records", lines=True, double_precision=15
         )

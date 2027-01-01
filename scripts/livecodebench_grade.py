@@ -6,13 +6,8 @@ import omegaconf
 from hydra.core import config_store
 
 from quantcoder import model_variants, runs
-from quantcoder.benchmarks.livecodebench import (
-    problem_measures,
-    response_generation,
-    response_grading,
-)
+from quantcoder.benchmarks.livecodebench import generation, grading, problem_results
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
-from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
 
 
 @dataclasses.dataclass
@@ -20,7 +15,7 @@ class LiveCodeBenchGradeConfig:
     model: model_variants.BaseModel
     quantization: model_variants.Quantization
     livecodebench_problems: livecodebench_problems.ProblemSet
-    livecodebench_run: response_generation.LiveCodeBenchRun
+    livecodebench_generation: generation.GenerationSetup
     num_workers: int = runs.execution_field()
     test_timeout_s: int
 
@@ -45,38 +40,38 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     run = runs.StageRun(
         stage=runs.Stage.LIVECODEBENCH_GRADE,
         variant=model_variant,
-        run_name=config.livecodebench_run.name,
+        run_name=config.livecodebench_generation.name,
     )
     if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 
-    # Find the generate run whose responses are graded
+    # Find the generate run whose generations are graded
     generate_run = runs.StageRun(
         stage=runs.Stage.LIVECODEBENCH_GENERATE,
         variant=model_variant,
-        run_name=config.livecodebench_run.name,
+        run_name=config.livecodebench_generation.name,
     )
-    responses = livecodebench_responses.Responses.load(generate_run.dir)
-    problems = livecodebench_problems.load_problems(config.livecodebench_problems)
+    generations = generation.Generations.load(generate_run.dir)
+    problems = config.livecodebench_problems.load()
 
     with run.open(
         config=config,
         environment={"livecodebench_version": metadata.version("livecodebench")},
     ) as work_dir:
         print(
-            f"Grading the responses of {model_variant.name} ({config.livecodebench_run.name})"
+            f"Grading the generations of {model_variant.name} ({config.livecodebench_generation.name})"
         )
-        # Run LiveCodeBench's tests on every response, and save the grade of each
-        grades = response_grading.grade_responses(
+        # Run LiveCodeBench's tests on every generation, and save the grade of each
+        grades = grading.grade_generations(
             problems=problems,
-            responses=responses,
+            generations=generations,
             num_workers=config.num_workers,
             test_timeout_s=config.test_timeout_s,
         )
         grades.save(work_dir)
-        # Measure every problem from its responses and their grades
-        problem_measures.ProblemMeasures.of(responses=responses, grades=grades).save(
+        # Measure every problem from its generations and their grades
+        problem_results.ProblemResults.of(generations=generations, grades=grades).save(
             work_dir
         )
 

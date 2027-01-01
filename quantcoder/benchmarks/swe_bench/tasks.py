@@ -18,18 +18,14 @@ class TaskSet:
     revision: str
     split: str
 
+    def download(self) -> pathlib.Path:
+        """Return the local copy of the dataset, downloading it if the cache does not hold it.
 
-def download_tasks(task_set: TaskSet) -> pathlib.Path:
-    """Return the local copy of a task set, downloading it if the cache does not hold it.
-
-    Args:
-        task_set: The dataset and its pinned commit.
-
-    Returns:
-        Path: The absolute path of the dataset's directory, which `datasets.load_dataset` reads.
-    """
-    return pathlib.Path(
-        huggingface_hub.snapshot_download(
-            task_set.hf_id, repo_type="dataset", revision=task_set.revision
-        )
-    ).resolve()
+        Returns:
+            Path: The absolute path of the dataset's directory, which `datasets.load_dataset` reads.
+        """
+        return pathlib.Path(
+            huggingface_hub.snapshot_download(
+                self.hf_id, repo_type="dataset", revision=self.revision
+            )
+        ).resolve()

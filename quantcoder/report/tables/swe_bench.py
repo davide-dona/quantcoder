@@ -1,4 +1,4 @@
-from quantcoder.benchmarks.swe_bench import task_measures
+from quantcoder.benchmarks.swe_bench import trajectories
 from quantcoder.report import names
 from quantcoder.report.tables import layout
 
@@ -21,7 +21,7 @@ SWE_BENCH_COLUMNS = [
                 header=names.EXIT_REASON_NAMES[reason],
                 column=f"share_exit_reason_{reason}",
             )
-            for reason in task_measures.EXIT_REASONS
+            for reason in trajectories.EXIT_REASONS
         ],
     ),
     layout.Column.percent(
@@ -29,7 +29,7 @@ SWE_BENCH_COLUMNS = [
     ),
 ]
 
-# How the agent's runs fail on SWE-bench Verified Mini: why they stop, what goes wrong on the way, and
+# How the agent's trajectories fail on SWE-bench Verified Mini: why they stop, what goes wrong on the way, and
 # how many resolve their task. Every cell is a number of tasks, out of the same 50 for every variant.
 SWE_BENCH_WORKFLOW_COLUMNS = [
     layout.ColumnGroup(
