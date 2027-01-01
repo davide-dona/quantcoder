@@ -9,7 +9,8 @@ import omegaconf
 import torch
 from hydra.core import config_store
 
-from quantcoder import hub, model_variants, runs
+from quantcoder import model_variants, runs
+from quantcoder.hub import checkpoints
 from quantcoder.serving import memory_metrics, request_log
 from quantcoder.serving import server as vllm_server
 
@@ -34,7 +35,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         base_model=config.model, quantization=config.quantization
     )
     # Download the variant's weights: the official checkpoint for BF16, its branch otherwise
-    weights_dir = hub.download_variant_weights(
+    weights_dir = checkpoints.download_variant_weights(
         variant=model_variant, base_model=config.model
     )
     # Create a new timestamped run for this server, with its record

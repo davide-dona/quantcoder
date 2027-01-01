@@ -29,7 +29,7 @@ uv run --frozen scripts/upload.py model=qwen3.5-9b quantization=gptq quantizatio
 uv run --frozen --group quantize scripts/fidelity_compare.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
-The serving and comparison stages download the quantized model from the Hugging Face repository named in `quantcoder/hub.py`. To publish your own models, change that name first.
+The serving and comparison stages download the quantized model from the Hugging Face repository named in `quantcoder/hub/checkpoints.py`. To publish your own models, change that name first.
 
 ### 2. Serve
 

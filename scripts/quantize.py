@@ -11,7 +11,8 @@ from compressed_tensors import offload
 from hydra.core import config_store
 from llmcompressor import utils as llmcompressor_utils
 
-from quantcoder import corpus, hub, model_variants, runs
+from quantcoder import corpus, model_variants, runs
+from quantcoder.hub import checkpoints
 
 
 @dataclasses.dataclass
@@ -47,7 +48,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     torch.manual_seed(config.sample_seed)
     generator = np.random.default_rng(config.sample_seed)
     # Download the BF16 base model and its processor
-    base_dir = hub.download_base_weights(config.model)
+    base_dir = checkpoints.download_base_weights(config.model)
     processor = transformers.AutoProcessor.from_pretrained(base_dir)
     # Sample the calibration rows from the part of the corpus that is not held out, and encode them
     calibration_rows = corpus.sample_rows(

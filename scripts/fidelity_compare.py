@@ -7,8 +7,9 @@ import torch
 import transformers
 from hydra.core import config_store
 
-from quantcoder import corpus, hub, model_variants, runs
+from quantcoder import corpus, model_variants, runs
 from quantcoder.benchmarks.fidelity import model_comparison
+from quantcoder.hub import checkpoints
 
 
 @dataclasses.dataclass
@@ -48,8 +49,8 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         return
 
     # Download the baseline and variant weights, and the tokenizer they share
-    baseline_dir = hub.download_base_weights(config.model)
-    variant_dir = hub.download_variant_weights(
+    baseline_dir = checkpoints.download_base_weights(config.model)
+    variant_dir = checkpoints.download_variant_weights(
         variant=model_variant, base_model=config.model
     )
     tokenizer = transformers.AutoTokenizer.from_pretrained(baseline_dir)

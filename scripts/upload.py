@@ -4,7 +4,8 @@ import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import hub, model_card, model_variants, runs
+from quantcoder import model_variants, runs
+from quantcoder.hub import checkpoints, model_card
 
 
 @dataclasses.dataclass
@@ -33,13 +34,13 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         num_samples=quantize_config["num_samples"],
         max_seq_length=quantize_config["corpus"]["max_seq_length"],
     )
-    print(f"Uploading {model_variant.name} to {hub.VARIANTS_REPO}")
+    print(f"Uploading {model_variant.name} to {checkpoints.VARIANTS_REPO}")
     # Publish the checkpoint with its card and the base model's license to the variant's branch
-    commit = hub.publish_variant(
+    commit = checkpoints.publish_variant(
         variant=model_variant,
         checkpoint_dir=quantize_run.dir / runs.CHECKPOINT_DIR_NAME,
         model_card=card,
-        license_path=hub.download_license(config.model),
+        license_path=checkpoints.download_license(config.model),
     )
     print(f"Uploaded {model_variant.name} at commit {commit}")
 

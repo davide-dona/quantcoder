@@ -1,28 +1,4 @@
-from quantcoder import hub, model_variants
-
-
-def variant_card(
-    *,
-    variant: model_variants.ModelVariant,
-    base_model: model_variants.BaseModel,
-    corpus_hf_id: str,
-    num_samples: int,
-    max_seq_length: int,
-) -> str:
-    """Write the Hugging Face model card of a quantized variant, which says what was changed from the base model.
-
-    Args:
-        variant: The quantized variant.
-        base_model: The base model it was quantized from.
-        corpus_hf_id: The Hub id of the dataset the calibration samples were drawn from.
-        num_samples: How many calibration samples were used.
-        max_seq_length: The length in tokens each calibration sample was cut to.
-
-    Returns:
-        str: The card, as the README.md of the variant's branch, with its metadata header.
-    """
-    method = variant.quantization_method.upper()
-    return f"""---
+---
 license: apache-2.0
 base_model: {base_model.hf_id}
 base_model_relation: quantized
@@ -50,10 +26,9 @@ tags:
 ## Usage
 
 ```bash
-vllm serve {hub.VARIANTS_REPO} --revision {variant.name}
+vllm serve {variants_repo} --revision {variant.name}
 ```
 
 ## License
 
 Apache-2.0, the license of the base model. `LICENSE` is the license file of {base_model.hf_id} at the commit above.
-"""
