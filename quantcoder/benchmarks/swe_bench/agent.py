@@ -6,8 +6,8 @@ from typing import Any
 
 import yaml
 
-from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
 from quantcoder.benchmarks.swe_bench import trajectories
+from quantcoder.serving import decoding as vllm_decoding
 from quantcoder.serving import server as vllm_server
 
 
@@ -18,33 +18,33 @@ class AgentSettings:
     Attributes:
         base_config: The mini-swe-agent config the settings below are merged over.
         request_limit: The most model requests spent on one task.
-        num_workers: The number of tasks solved at once.
-        temperature: The sampling temperature of every request.
-        top_p: The nucleus sampling threshold of every request.
     """
 
     base_config: str
     request_limit: int
-    num_workers: int
-    temperature: float
-    top_p: float
 
 
 def solve_tasks(
     *,
     agent: AgentSettings,
-    tasks: swe_bench_tasks.TaskSet,
+    decoding: vllm_decoding.Decoding,
+    tasks_dir: pathlib.Path,
+    split: str,
     endpoint: vllm_server.Endpoint,
     served_model_name: str,
+    num_workers: int,
     work_dir: pathlib.Path,
 ) -> int:
     """Run mini-swe-agent on every SWE-bench task with one served variant.
 
     Args:
         agent: The agent settings.
-        tasks: The dataset the tasks are loaded from.
+        decoding: The decoding settings of every request.
+        tasks_dir: The local copy of the dataset, as an absolute path.
+        split: The split the tasks are in.
         endpoint: The server as the machine running the agent reaches it.
         served_model_name: The model name the vLLM server serves, which is the variant's name.
+        num_workers: The number of tasks solved at once.
         work_dir: The run's directory, which receives the agent's config and the batch's output.
 
     Returns:
@@ -55,6 +55,7 @@ def solve_tasks(
         yaml.safe_dump(
             _agent_overrides(
                 agent=agent,
+                decoding=decoding,
                 endpoint=endpoint,
                 served_model_name=served_model_name,
             ),
@@ -67,9 +68,9 @@ def solve_tasks(
             "-m",
             "minisweagent.run.benchmarks.swebench",
             "--subset",
-            tasks.hf_id,
+            str(tasks_dir),
             "--split",
-            tasks.split,
+            split,
             "--config",
             agent.base_config,
             "--config",
@@ -77,7 +78,7 @@ def solve_tasks(
             "--output",
             str(batch_dir(work_dir)),
             "--workers",
-            str(agent.num_workers),
+            str(num_workers),
         ],
         check=True,
     )
@@ -111,6 +112,7 @@ def predictions_path(run_dir: pathlib.Path) -> pathlib.Path:
 def _agent_overrides(
     *,
     agent: AgentSettings,
+    decoding: vllm_decoding.Decoding,
     endpoint: vllm_server.Endpoint,
     served_model_name: str,
 ) -> dict[str, Any]:
@@ -127,8 +129,7 @@ def _agent_overrides(
             "model_kwargs": {
                 "api_base": endpoint.base_url,
                 "api_key": "EMPTY",
-                "temperature": agent.temperature,
-                "top_p": agent.top_p,
+                **dataclasses.asdict(decoding),
             },
             "cost_tracking": "ignore_errors",
         },

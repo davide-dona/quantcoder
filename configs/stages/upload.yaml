@@ -2,6 +2,6 @@
 defaults:
   - /upload_schema
   - /stages/_defaults
-  - /models: ???
+  - /model: ???
   - /quantization: ???
   - _self_

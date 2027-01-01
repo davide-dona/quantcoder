@@ -5,8 +5,6 @@ import sys
 
 import pandas as pd
 
-from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
-
 # The run report's id lists, each with the outcome of its tasks: a task is in exactly one.
 _OUTCOMES = {
     "resolved_ids": "resolved",
@@ -19,7 +17,8 @@ _OUTCOMES = {
 
 def grade_patches(
     *,
-    tasks: swe_bench_tasks.TaskSet,
+    tasks_dir: pathlib.Path,
+    split: str,
     predictions_path: pathlib.Path,
     num_workers: int,
     test_timeout_s: int,
@@ -29,7 +28,8 @@ def grade_patches(
     """Run the SWE-bench harness on an agent's patches and read the grade of every task.
 
     Args:
-        tasks: The dataset the patches were written for.
+        tasks_dir: The local copy of the dataset, as an absolute path.
+        split: The split the tasks are in.
         predictions_path: The `preds.json` of the agent's batch, as an absolute path.
         num_workers: The number of tasks graded at once.
         test_timeout_s: The time limit of each task's tests, in seconds.
@@ -46,9 +46,9 @@ def grade_patches(
             "-m",
             "swebench.harness.run_evaluation",
             "--dataset_name",
-            tasks.hf_id,
+            str(tasks_dir),
             "--split",
-            tasks.split,
+            split,
             "--predictions_path",
             str(predictions_path),
             "--max_workers",

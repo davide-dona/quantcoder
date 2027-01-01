@@ -1,4 +1,5 @@
-# @package tasks
+# @package swe_bench_tasks
 # Both the agent and the harness load the tasks from this dataset.
 hf_id: MariusHobbhahn/swe-bench-verified-mini
+revision: b316c349947c29963fce3f4a65967c9807a4b673
 split: test

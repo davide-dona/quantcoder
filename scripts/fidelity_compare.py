@@ -17,9 +17,9 @@ class FidelityCompareConfig:
     quantization: model_variants.Quantization
     corpus: corpus.Corpus
     num_sequences: int
-    baseline_gpus: list[int]
-    variant_gpus: list[int]
-    memory_per_gpu: str
+    baseline_gpus: list[int] = runs.execution_field()
+    variant_gpus: list[int] = runs.execution_field()
+    memory_per_gpu: str = runs.execution_field()
 
 
 config_store.ConfigStore.instance().store(
@@ -43,7 +43,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     run = runs.StageRun(stage=runs.Stage.FIDELITY_COMPARE, variant=model_variant)
 
     # Skip the variant if it was already compared
-    if run.is_finished:
+    if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 

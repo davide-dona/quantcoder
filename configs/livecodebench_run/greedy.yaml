@@ -1,10 +1,6 @@
-# The greedy run: one response per problem, at temperature 0.
+defaults:
+  - /decoding@decoding: greedy
+  - _self_
+
 name: greedy
 num_responses: 1
-decoding:
-  temperature: 0.0
-  top_p: 1.0
-  top_k: -1
-  min_p: 0.0
-  presence_penalty: 0.0
-  repetition_penalty: 1.0

@@ -2,7 +2,7 @@
 defaults:
   - /quantize_schema
   - /stages/_defaults
-  - /models: ???
+  - /model: ???
   - /quantization: ???
   - /corpus
   - _self_

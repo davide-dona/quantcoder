@@ -23,6 +23,8 @@ _RECORD_FILE = "run.json"
 _CONFIG_FILE = "config.yaml"
 # A run directory is written under this suffix and renamed when the run finishes.
 _PARTIAL_SUFFIX = ".partial"
+# The metadata key that marks the config fields declared with `execution_field`.
+_IS_EXECUTION = "is_execution"
 
 
 class Stage(enum.StrEnum):
@@ -35,6 +37,15 @@ class Stage(enum.StrEnum):
     LIVECODEBENCH_GRADE = "livecodebench_grade"
     SWE_BENCH_SOLVE = "swe_bench_solve"
     SWE_BENCH_GRADE = "swe_bench_grade"
+
+
+def execution_field() -> Any:
+    """Declare a config field that changes how a run executes but not its results, such as the number of workers.
+
+    Returns:
+        Any: The dataclass field, which has no default.
+    """
+    return dataclasses.field(metadata={_IS_EXECUTION: True})
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -57,10 +68,55 @@ class StageRun:
         """The directory of the run, which may or may not exist yet."""
         return OUTPUT_ROOT / self.stage / self.variant.name / (self.run_name or "")
 
-    @property
-    def is_finished(self) -> bool:
-        """Whether the run directory exists, which happens only when the run finished."""
-        return self.dir.exists()
+    def is_finished(self, config: Any) -> bool:
+        """Return whether the run already finished with the same settings.
+
+        The fields declared with `execution_field` are not compared.
+
+        Args:
+            config: The stage's config dataclass, as requested now.
+
+        Returns:
+            bool: Whether the run directory exists, which happens only when the run finished.
+
+        Raises:
+            ValueError: If the run finished with other settings.
+        """
+        if not self.dir.exists():
+            return False
+        execution_names = {
+            field.name
+            for field in dataclasses.fields(config)
+            if field.metadata.get(_IS_EXECUTION)
+        }
+        saved, requested = (
+            _flatten(
+                {
+                    name: value
+                    for name, value in settings.items()
+                    if name not in execution_names
+                }
+            )
+            for settings in (self.read_config(), dataclasses.asdict(config))
+        )
+        differences = [
+            f"  {name}: saved {saved.get(name, 'nothing')}, requested {requested.get(name, 'nothing')}"
+            for name in sorted(saved.keys() | requested.keys())
+            if name not in saved
+            or name not in requested
+            or saved[name] != requested[name]
+        ]
+        if differences:
+            raise ValueError(
+                "\n".join(
+                    [
+                        f"{self.dir} finished with other settings:",
+                        *differences,
+                        "Move that directory away to run the stage again with the requested ones",
+                    ]
+                )
+            )
+        return True
 
     @contextlib.contextmanager
     def open(
@@ -173,6 +229,17 @@ def collect(
     return pd.concat(
         [frame[list(schema)].astype(schema) for frame in frames], ignore_index=True
     )
+
+
+def _flatten(settings: dict[str, Any], *, prefix: str = "") -> dict[str, Any]:
+    """Return nested settings as one level, named as on the command line, such as `quantization.bits`."""
+    flat = {}
+    for name, value in settings.items():
+        if isinstance(value, dict):
+            flat |= _flatten(value, prefix=f"{prefix}{name}.")
+        else:
+            flat[prefix + name] = value
+    return flat
 
 
 def _git(*arguments: str) -> str | None:

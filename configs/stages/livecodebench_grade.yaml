@@ -2,12 +2,12 @@
 defaults:
   - /livecodebench_grade_schema
   - /stages/_defaults
-  - /models: ???
+  - /model: ???
   - /quantization: bf16
+  # The run whose responses are graded.
+  - /livecodebench_run: sampled
   - /livecodebench_problems
   - _self_
 
-# The livecodebench_run whose responses are graded.
-run_name: sampled
 num_workers: 8
 test_timeout_s: 6

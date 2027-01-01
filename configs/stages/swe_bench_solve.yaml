@@ -2,9 +2,11 @@
 defaults:
   - /swe_bench_solve_schema
   - /stages/_defaults
-  - /models: ???
+  - /model: ???
   - /quantization: bf16
   - /endpoint
+  # Greedy decoding, as on the leaderboard.
+  - /decoding: greedy
   - /swe_bench_tasks
   - _self_
 
@@ -12,7 +14,4 @@ agent:
   # mini-swe-agent's shipped SWE-bench config, as on the Bash Only leaderboard.
   base_config: swebench.yaml
   request_limit: 250
-  num_workers: 8
-  # Greedy decoding, as on the leaderboard.
-  temperature: 0.0
-  top_p: 1.0
+num_workers: 8

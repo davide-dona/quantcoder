@@ -39,7 +39,6 @@ class VllmSettings:
         max_model_len: The most tokens one request holds, prompt and output together.
         gpu_memory_utilization: The share of each GPU's memory vLLM may use.
         tensor_parallel_size: The number of GPUs the model is split over.
-        seed: The server's default sampling seed.
         tool_call_parser: The vLLM parser that reads the model's tool calls.
         enable_thinking: Whether the chat template turns thinking on by default.
     """
@@ -47,7 +46,6 @@ class VllmSettings:
     max_model_len: int
     gpu_memory_utilization: float
     tensor_parallel_size: int
-    seed: int
     tool_call_parser: str
     enable_thinking: bool
 
@@ -100,8 +98,6 @@ class VllmServer:
             str(vllm.gpu_memory_utilization),
             "--tensor-parallel-size",
             str(vllm.tensor_parallel_size),
-            "--seed",
-            str(vllm.seed),
             "--language-model-only",
             "--generation-config",
             "vllm",

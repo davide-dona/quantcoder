@@ -20,8 +20,8 @@ from quantcoder.serving import request_log
 class SweBenchGradeConfig:
     model: model_variants.BaseModel
     quantization: model_variants.Quantization
-    tasks: swe_bench_tasks.TaskSet
-    num_workers: int
+    swe_bench_tasks: swe_bench_tasks.TaskSet
+    num_workers: int = runs.execution_field()
     test_timeout_s: int
 
 
@@ -41,10 +41,12 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     )
     # Skip the variant if it is already graded
     run = runs.StageRun(stage=runs.Stage.SWE_BENCH_GRADE, variant=model_variant)
-    if run.is_finished:
+    if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 
+    # Download the tasks at their pinned commit
+    tasks_dir = swe_bench_tasks.download_tasks(config.swe_bench_tasks)
     # Find the solve run whose patches and trajectories are graded
     solve_run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=model_variant)
     with run.open(
@@ -54,7 +56,8 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         print(f"Grading the patches of {model_variant.name}")
         # Run the SWE-bench harness on the patches, which keeps its report in the run
         grades = patch_grades.grade_patches(
-            tasks=config.tasks,
+            tasks_dir=tasks_dir,
+            split=config.swe_bench_tasks.split,
             predictions_path=agent.predictions_path(solve_run.dir),
             num_workers=config.num_workers,
             test_timeout_s=config.test_timeout_s,

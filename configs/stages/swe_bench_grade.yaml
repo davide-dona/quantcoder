@@ -2,7 +2,7 @@
 defaults:
   - /swe_bench_grade_schema
   - /stages/_defaults
-  - /models: ???
+  - /model: ???
   - /quantization: bf16
   - /swe_bench_tasks
   - _self_

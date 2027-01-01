@@ -10,18 +10,22 @@ from lcb_runner.benchmarks import code_generation as code_generation_benchmark
 from lcb_runner.utils import extraction_utils
 
 from quantcoder.benchmarks.livecodebench import responses as livecodebench_responses
+from quantcoder.serving import decoding as vllm_decoding
 
 
 @dataclasses.dataclass
-class Decoding:
-    """The sampling settings sent with every request, by their vLLM names."""
+class LiveCodeBenchRun:
+    """One way of asking a variant for responses to the problems.
 
-    temperature: float
-    top_p: float
-    top_k: int
-    min_p: float
-    presence_penalty: float
-    repetition_penalty: float
+    Attributes:
+        name: The run's name, which tells apart the runs of one variant.
+        num_responses: The number of responses per problem.
+        decoding: The decoding settings of every request.
+    """
+
+    name: str
+    num_responses: int
+    decoding: vllm_decoding.Decoding
 
 
 def generate_responses(
@@ -29,7 +33,7 @@ def generate_responses(
     problems: list[code_generation_benchmark.CodeGenerationProblem],
     client: openai.OpenAI,
     model: str,
-    decoding: Decoding,
+    decoding: vllm_decoding.Decoding,
     max_output_tokens: int,
     num_responses: int,
     seed: int,

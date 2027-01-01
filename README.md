@@ -17,16 +17,16 @@ The tools behind the stages pin incompatible versions of PyTorch and Transformer
 
 ## Running the study
 
-Every command runs from the repository root and handles one model. `models` picks the base model (`qwen3.5-4b`, `qwen3.5-9b` or `qwen3.5-27b`), and `quantization=gptq` or `quantization=awq` with `quantization.bits` picks how it is quantized. The serving and benchmark stages use the BF16 model when no quantization is given.
+Every command runs from the repository root and handles one model. `model` picks the base model (`qwen3.5-4b`, `qwen3.5-9b` or `qwen3.5-27b`), and `quantization=gptq` or `quantization=awq` with `quantization.bits` picks how it is quantized. The serving and benchmark stages use the BF16 model when no quantization is given.
 
 ### 1. Quantize
 
 These stages quantize a model on a GPU, publish it to Hugging Face, and compare its next-token predictions with the BF16 model's on code text that was not used for quantization:
 
 ```bash
-uv run --frozen --group quantize scripts/quantize.py models=qwen3.5-9b quantization=gptq quantization.bits=4
-uv run --frozen scripts/upload.py models=qwen3.5-9b quantization=gptq quantization.bits=4
-uv run --frozen --group quantize scripts/fidelity_compare.py models=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group quantize scripts/quantize.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen scripts/upload.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group quantize scripts/fidelity_compare.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
 The serving and comparison stages download the quantized model from the Hugging Face repository named in `quantcoder/hub.py`. To publish your own models, change that name first.
@@ -36,7 +36,7 @@ The serving and comparison stages download the quantized model from the Hugging 
 The benchmarks send their requests to a vLLM server, which runs until it is stopped:
 
 ```bash
-uv run --frozen --group serve scripts/serve.py models=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group serve scripts/serve.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
 The 27B model in BF16 needs two GPUs, set with `vllm.tensor_parallel_size=2`.
@@ -46,15 +46,15 @@ The 27B model in BF16 needs two GPUs, set with `vllm.tensor_parallel_size=2`.
 LiveCodeBench asks for the solution of a programming problem in a single response. It runs twice per model: `sampled` draws ten responses per problem and gives the accuracy, and `greedy` draws one and shows which problems change verdict against BF16.
 
 ```bash
-uv run --frozen --group livecodebench scripts/livecodebench_generate.py models=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_run=sampled
-uv run --frozen --group livecodebench scripts/livecodebench_grade.py models=qwen3.5-9b quantization=gptq quantization.bits=4 run_name=sampled
+uv run --frozen --group livecodebench scripts/livecodebench_generate.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_run=sampled
+uv run --frozen --group livecodebench scripts/livecodebench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4 livecodebench_run=sampled
 ```
 
 SWE-bench Verified Mini gives an agent 50 real GitHub issues to fix. The agent runs each task in a Singularity container, and the grading harness needs Docker:
 
 ```bash
-uv run --frozen --group swe scripts/swe_bench_solve.py models=qwen3.5-9b quantization=gptq quantization.bits=4
-uv run --frozen --group swe scripts/swe_bench_grade.py models=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group swe scripts/swe_bench_solve.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group swe scripts/swe_bench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
 The grading stage reads token counts from the server's log in `outputs/serve/`, so copy that folder over when the server ran on another machine.
@@ -69,13 +69,12 @@ uv run --frozen scripts/report.py
 
 ## Outputs
 
-Each stage writes to `outputs/<stage>/<model>/`, and the report to `outputs/report/`. Next to its results, a run keeps the full config it used in `config.yaml`, and the command, code revision and tool versions in `run.json`. A stage skips a model it already finished, and a run that crashed starts over.
+Each stage writes to `outputs/<stage>/<model>/`, and the report to `outputs/report/`. Next to its results, a run keeps the full config it used in `config.yaml`, and the command, code revision and tool versions in `run.json`. A stage skips a model it already finished, and a run that crashed starts over. If the finished run used other settings, the stage stops and lists the differences instead. Settings that only change how a run executes, such as `num_workers`, are not compared.
 
-The settings are in `configs/`, with one file per stage in `configs/stages/`. Any of them can be changed on the command line, as `quantization.bits` is above.
+The settings are in `configs/`, with one file per stage in `configs/stages/`. Every other file or folder there has the name of the setting it fills: `model=qwen3.5-9b` picks `configs/model/qwen3.5-9b.yaml`, and the code reads it as `config.model`. Any setting can be changed on the command line, as `quantization.bits` is above.
 
 ## Limits on reproducibility
 
-- The SWE-bench Verified Mini dataset is loaded at its latest version, while every other dataset and base model is pinned to one commit.
 - The token counts of a SWE-bench task add up all requests logged for that model and task. Before solving the tasks again with the same model, move its folder out of `outputs/serve/`, or the old requests are counted too.
 
 ## License

@@ -39,7 +39,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         )
     # Skip the variant if its checkpoint already exists
     run = runs.StageRun(stage=runs.Stage.QUANTIZE, variant=model_variant)
-    if run.is_finished:
+    if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 

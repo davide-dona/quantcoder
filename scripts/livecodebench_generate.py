@@ -13,23 +13,16 @@ from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
-class LiveCodeBenchRun:
-    name: str
-    num_responses: int
-    decoding: response_generation.Decoding
-
-
-@dataclasses.dataclass
 class LiveCodeBenchGenerateConfig:
     model: model_variants.BaseModel
     quantization: model_variants.Quantization
-    endpoint: vllm_server.Endpoint
-    livecodebench_run: LiveCodeBenchRun
-    problems: livecodebench_problems.ProblemSet
+    endpoint: vllm_server.Endpoint = runs.execution_field()
+    livecodebench_run: response_generation.LiveCodeBenchRun
+    livecodebench_problems: livecodebench_problems.ProblemSet
     max_output_tokens: int
     seed: int
-    num_workers: int
-    request_timeout_s: float
+    num_workers: int = runs.execution_field()
+    request_timeout_s: float = runs.execution_field()
 
 
 config_store.ConfigStore.instance().store(
@@ -55,12 +48,12 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         variant=model_variant,
         run_name=livecodebench_run.name,
     )
-    if run.is_finished:
+    if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 
     # Load the problems of the date window, and a client of the variant's server
-    problems = livecodebench_problems.load_problems(config.problems)
+    problems = livecodebench_problems.load_problems(config.livecodebench_problems)
     client = openai.OpenAI(
         base_url=config.endpoint.base_url,
         api_key="EMPTY",
