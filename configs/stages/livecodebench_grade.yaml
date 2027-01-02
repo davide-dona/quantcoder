@@ -1,0 +1,13 @@
+# @package _global_
+defaults:
+  - /livecodebench_grade_schema
+  - /stages/_defaults
+  - /model: ???
+  - /quantization: bf16
+  # The setup whose generations are graded.
+  - /livecodebench_generation: sampled
+  - /datasets/livecodebench_problems
+  - _self_
+
+num_workers: 8
+test_timeout_s: 6

@@ -1,0 +1,20 @@
+defaults:
+  - _defaults
+  - _self_
+
+method: awq
+recipe:
+  # AWQ only scales the salient channels, with llm-compressor's built-in Qwen3.5 mappings.
+  # The quantization modifier after it rounds the weights.
+  - _target_: llmcompressor.modifiers.transform.awq.AWQModifier
+  - _target_: llmcompressor.modifiers.quantization.QuantizationModifier
+    ignore: ${quantization.ignore}
+    config_groups:
+      decoder_linears:
+        targets: [Linear]
+        weights:
+          num_bits: ${quantization.bits}
+          type: int
+          symmetric: false
+          strategy: group
+          group_size: ${quantization.group_size}

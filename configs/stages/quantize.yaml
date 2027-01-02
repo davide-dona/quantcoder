@@ -1,0 +1,12 @@
+# @package _global_
+defaults:
+  - /quantize_schema
+  - /stages/_defaults
+  - /model: ???
+  - /quantization: ???
+  - /datasets/corpus
+  - _self_
+
+# Every quantization method calibrates on the same samples, in the same order.
+num_samples: 256
+sample_seed: 0

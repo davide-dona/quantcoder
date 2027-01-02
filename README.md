@@ -1,62 +1,70 @@
 # Towards Local Coding Agents: How Much Precision Does a Small Code LLM Really Need?
 
-Open-source agent harnesses are freely available, so what keeps a coding agent off consumer hardware is the model. Quantization shrinks a model by storing each weight in fewer bits. This project measures how far that can go for small code LLMs before they stop writing correct code.
+Code of a study on how much coding and agentic ability Qwen3.5 (4B, 9B and 27B) loses when its 16-bit weights (BF16) are quantized to 8, 4 and 3 bits with GPTQ and AWQ. Each model is evaluated on LiveCodeBench and SWE-bench Verified Mini.
 
-We quantize Qwen2.5-Coder-7B-Instruct and Qwen2.5-Coder-1.5B-Instruct to 8, 4, 3, and 2 bits with three methods (RTN, GPTQ, AWQ) and compare each result with the unquantized model on HumanEval+ and MBPP+, and on how closely its next-token predictions match the original's.
+The report is in [quantcoder-report](https://github.com/davide-dona/quantcoder-report), and the quantized models are on [Hugging Face](https://huggingface.co/446f6e6e79/quantcoder), one branch per model.
 
-- [Research questions](docs/research_questions.md)
-- [Experiment design](docs/experiment_design.md)
-- [Related papers](docs/papers/README.md)
+## Setup
 
-## Stages
+The project needs [uv](https://docs.astral.sh/uv/), which installs the dependencies of each command when it runs. LiveCodeBench is a git submodule, so clone with it:
 
-Five stages, each a script in `scripts/` with its own config in `configs/`. The scripts call the `quantcoder` package in `src/`, which holds the computations. `scripts/precision_sweep.sh` chains the stages into the experiment. A stage reads the run directory of the stage before it and writes its own under `outputs/`.
-
-```text
-quantization ──> inference ──> evaluation ──┐
-      │                                     ├──> reporting
-      └────────> fidelity ──────────────────┘
+```bash
+git clone --recurse-submodules https://github.com/davide-dona/quantcoder
+cd quantcoder
 ```
 
-| Stage | What it does | GPU |
-|---|---|---|
-| `quantization` | quantizes a model with one method at one bit width | yes |
-| `inference` | generates one solution per benchmark task | yes |
-| `evaluation` | runs the benchmark tests on the generated solutions | no |
-| `fidelity` | compares next-token predictions with the unquantized model on held-out code | yes |
-| `reporting` | builds tables with confidence intervals and figures for a sweep | no |
+## Reproducing the results
 
-## Running
+The commands use the 9B model quantized to 4 bits with GPTQ. Change `model` to `qwen3.5-4b` or `qwen3.5-27b`, `quantization` to `awq`, and `quantization.bits` to 8 or 3 for the others. For the BF16 model, run steps 3 and 4 without the two quantization settings. Results are written to `outputs/`.
 
-Install the locked environment, then run the whole sweep under a name of your choice:
+### 1. Quantize (optional)
 
-```sh
-uv sync --locked
-./scripts/precision_sweep.sh <sweep name>
+The next steps download our quantized models from Hugging Face. To quantize a model yourself, run this command and add `local_weights=true` to steps 2 and 3:
+
+```bash
+uv run --frozen --group quantize scripts/quantize.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
-The script skips runs that already finished, so it can be restarted. Results appear in `outputs/reporting/<sweep name>/`.
+### 2. Compare with BF16
 
-Stages can also be run one at a time:
+Measure how far the next-token predictions of the quantized model move from those of BF16. For the 27B model, which needs two GPUs in BF16, add `baseline_gpus=[0,1]`, quoted in zsh.
 
-```sh
-uv run python scripts/quantization.py model=qwen25_coder_7b method=gptq num_bits=4
-uv run python scripts/inference.py model=qwen25_coder_7b benchmark=humaneval_plus \
-    quantization_run=outputs/quantization/qwen25_coder_7b/gptq-w4/<run_id>
-uv run python scripts/evaluation.py inference_run=outputs/inference/humaneval_plus/qwen25_coder_7b/gptq-w4/<run_id>
-uv run python scripts/fidelity.py model=qwen25_coder_7b \
-    quantization_run=outputs/quantization/qwen25_coder_7b/gptq-w4/<run_id>
-uv run python scripts/reporting.py sweep=<run_id>
+```bash
+uv run --frozen --group quantize scripts/fidelity_compare.py model=qwen3.5-9b quantization=gptq quantization.bits=4
 ```
 
-Running the inference stage without `quantization_run` evaluates the unquantized model.
+### 3. Serve
 
-The evaluation stage executes model-generated code. Run it on a machine where that is acceptable.
+Start the vLLM server and keep it running during step 4. For the 27B model in BF16, add `vllm.tensor_parallel_size=2`.
 
-## Reproducibility
+```bash
+uv run --frozen --group serve scripts/serve.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+```
 
-- Models and datasets are loaded by pinned revision, and Python dependencies come from `uv.lock`.
-- Every run directory contains the resolved config, the command line, and the git revision that produced it.
-- Every stage saves one record per task or sequence, so each reported number can be recomputed from the files in `outputs/`.
+### 4. Run the benchmarks
 
-Conventions for changing the code are in [AGENTS.md](AGENTS.md).
+For LiveCodeBench, run both commands a second time with `livecodebench_generation=greedy`:
+
+```bash
+uv run --frozen --group livecodebench scripts/livecodebench_generate.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group livecodebench scripts/livecodebench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+```
+
+SWE-bench needs Singularity to solve the tasks and Docker to grade them. Grading counts tokens from the server logs in `outputs/serve/`: copy them over if the server ran on another machine, and move a model's old logs away before solving its tasks again.
+
+```bash
+uv run --frozen --group swe scripts/swe_bench_solve.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+uv run --frozen --group swe scripts/swe_bench_grade.py model=qwen3.5-9b quantization=gptq quantization.bits=4
+```
+
+### 5. Build the tables and figures
+
+Once every model is evaluated, write the tables and figures of the report to `outputs/report/`:
+
+```bash
+uv run --frozen scripts/report.py
+```
+
+## License
+
+The code is released under the [Apache License 2.0](LICENSE).

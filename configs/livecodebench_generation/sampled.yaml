@@ -1,0 +1,6 @@
+defaults:
+  - /decoding@decoding: sampled
+  - _self_
+
+name: sampled
+num_generations: 10

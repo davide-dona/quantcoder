@@ -1,0 +1,4 @@
+# @package endpoint
+# Where clients reach the server. Must be shared by agents and server.
+host: 127.0.0.1
+port: 8000

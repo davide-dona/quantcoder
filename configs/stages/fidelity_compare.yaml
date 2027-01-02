@@ -1,0 +1,16 @@
+# @package _global_
+defaults:
+  - /fidelity_compare_schema
+  - /stages/_defaults
+  - /model: ???
+  - /quantization: ???
+  - /datasets/corpus
+  - _self_
+
+# Whether to load the checkpoint of the local quantize output instead of the published one.
+local_weights: false
+num_sequences: 256
+# The GPUs of each model. A 27B model in BF16 needs two.
+baseline_gpus: [0]
+variant_gpus: [0]
+memory_per_gpu: 60GiB

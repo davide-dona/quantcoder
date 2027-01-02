@@ -1,0 +1,11 @@
+# @package _global_
+defaults:
+  - /swe_bench_grade_schema
+  - /stages/_defaults
+  - /model: ???
+  - /quantization: bf16
+  - /datasets/swe_bench_tasks
+  - _self_
+
+num_workers: 8
+test_timeout_s: 1800

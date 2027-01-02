@@ -1,0 +1,10 @@
+# @package _global_
+# What every stage shares: Hydra's own logging and output directory turned off, as each stage saves its own config.
+defaults:
+  - override /hydra/job_logging: disabled
+  - override /hydra/hydra_logging: disabled
+
+hydra:
+  output_subdir: null
+  run:
+    dir: .

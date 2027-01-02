@@ -1,0 +1,7 @@
+# Quantization configs shared by GPTQ and AWQ
+bits: ???
+group_size: 128
+# Ignore heads and visual weights
+ignore:
+  - lm_head
+  - re:.*visual.*

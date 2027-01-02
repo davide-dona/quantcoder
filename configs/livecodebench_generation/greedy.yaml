@@ -1,0 +1,6 @@
+defaults:
+  - /decoding@decoding: greedy
+  - _self_
+
+name: greedy
+num_generations: 1
