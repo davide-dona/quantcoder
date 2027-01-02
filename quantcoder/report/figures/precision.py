@@ -1,12 +1,11 @@
 import dataclasses
 import pathlib
-from collections.abc import Callable
 
 import matplotlib.pyplot as plt
 from matplotlib import patches
 
 from quantcoder import variants
-from quantcoder.report import names, statistics, summaries
+from quantcoder.report import names, results, statistics
 from quantcoder.report.figures import style
 
 # The opacity of the band of the equivalence margin, light enough to sit behind the intervals.
@@ -18,7 +17,8 @@ class _Metric:
     """One row of panels of a figure against precision.
 
     Attributes:
-        value: Gives a quantized variant's value. An estimate is drawn with its interval.
+        values: The value of each quantized variant, keyed by the variant's name. An estimate is
+            drawn with its interval.
         label: The label of the row's y axis.
         factor: The factor the value is displayed in, such as 100 for a share in percent.
         log_scale: Whether the y axis is logarithmic.
@@ -27,16 +27,17 @@ class _Metric:
             zero line. None for a metric that is not a difference.
     """
 
-    value: Callable[[summaries.VariantSummary], float | statistics.Estimate]
+    values: dict[str, float | statistics.Estimate]
     label: str
     factor: float
     log_scale: bool = False
     equivalence_margin: float | None = None
 
 
-def plot_scores(
-    variant_summaries: list[summaries.VariantSummary],
+def plot_accuracy_differences(
+    variant_results: list[results.VariantResults],
     *,
+    bootstrap: statistics.Bootstrap,
     equivalence_margin: float,
     path: pathlib.Path,
 ) -> None:
@@ -47,7 +48,8 @@ def plot_scores(
     margin: a variant whose interval lies inside it is equivalent to its BF16.
 
     Args:
-        variant_summaries: Every variant.
+        variant_results: Every variant.
+        bootstrap: Estimates the intervals.
         equivalence_margin: The half-width of the band around zero, a share.
         path: The `.pdf` file written.
     """
@@ -65,20 +67,22 @@ def plot_scores(
         label=rf"Equivalence ($\pm${equivalence_margin * 100:g} pp)",
     )
     _plot_against_precision(
-        variant_summaries,
+        variant_results,
         metrics=[
             _Metric(
-                value=lambda summary: summary.livecodebench.accuracy_difference,
-                label=names.BENCHMARK_NAMES["livecodebench"],
+                values={
+                    result.variant.name: bootstrap.mean_difference(
+                        result.accuracy[benchmark],
+                        reference=result.baseline.accuracy[benchmark],
+                    )
+                    for result in variant_results
+                    if result.baseline is not None
+                },
+                label=benchmark_name,
                 factor=100,
                 equivalence_margin=equivalence_margin,
-            ),
-            _Metric(
-                value=lambda summary: summary.swe_bench.accuracy_difference,
-                label=names.BENCHMARK_NAMES["swe_bench"],
-                factor=100,
-                equivalence_margin=equivalence_margin,
-            ),
+            )
+            for benchmark, benchmark_name in names.BENCHMARK_NAMES.items()
         ],
         legend_handles=[
             *style.method_handles(with_lines=False),
@@ -91,27 +95,33 @@ def plot_scores(
 
 
 def plot_fidelity(
-    variant_summaries: list[summaries.VariantSummary], *, path: pathlib.Path
+    variant_results: list[results.VariantResults], *, path: pathlib.Path
 ) -> None:
     """Draw the KL divergence and token flip rate to BF16 on the held-out text against precision, one panel per base model and metric.
 
     The KL divergence is drawn in thousandths of a nat, as in the fidelity table.
 
     Args:
-        variant_summaries: Every variant.
+        variant_results: Every variant.
         path: The `.pdf` file written.
     """
     _plot_against_precision(
-        variant_summaries,
+        variant_results,
         metrics=[
             _Metric(
-                value=lambda summary: summary.fidelity.kl_divergence,
+                values={
+                    result.variant.name: result.fidelity["kl_divergence"]
+                    for result in variant_results
+                },
                 label=names.METRIC_NAMES["kl_divergence"],
-                factor=1e3,
+                factor=names.KL_DIVERGENCE_FACTOR,
                 log_scale=True,
             ),
             _Metric(
-                value=lambda summary: summary.fidelity.token_flip_rate,
+                values={
+                    result.variant.name: result.fidelity["token_flip_rate"]
+                    for result in variant_results
+                },
                 label=f"{names.METRIC_NAMES['token_flip_rate']} (%)",
                 factor=100,
             ),
@@ -122,7 +132,7 @@ def plot_fidelity(
 
 
 def _plot_against_precision(
-    variant_summaries: list[summaries.VariantSummary],
+    variant_results: list[results.VariantResults],
     *,
     metrics: list[_Metric],
     legend_handles: list[plt.Artist],
@@ -135,17 +145,15 @@ def _plot_against_precision(
     width the methods sit side by side, so their intervals do not overlap.
 
     Args:
-        variant_summaries: Every variant.
+        variant_results: Every variant.
         metrics: The metrics drawn, from the top row down.
         legend_handles: The entries of the legend above the panels.
         path: The `.pdf` file written.
         shared_label: The label left of every row, when the rows draw the same quantity.
     """
-    quantized = [
-        summary for summary in variant_summaries if not summary.variant.is_baseline
-    ]
+    quantized = [result for result in variant_results if not result.variant.is_baseline]
     bit_widths = sorted(
-        {summary.variant.quantization.bits for summary in quantized}, reverse=True
+        {result.variant.quantization.bits for result in quantized}, reverse=True
     )
     with style.paper_figure(
         path=path,
@@ -165,10 +173,10 @@ def _plot_against_precision(
                     axis.set_title(model_name)
                 _draw_panel(
                     axis,
-                    variant_summaries=[
-                        summary
-                        for summary in quantized
-                        if summary.variant.base_model.name == base_model
+                    variant_results=[
+                        result
+                        for result in quantized
+                        if result.variant.base_model.name == base_model
                     ],
                     metric=metric,
                     color=style.MODEL_COLORS[base_model],
@@ -186,7 +194,7 @@ def _plot_against_precision(
 def _draw_panel(
     axis: plt.Axes,
     *,
-    variant_summaries: list[summaries.VariantSummary],
+    variant_results: list[results.VariantResults],
     metric: _Metric,
     color: str,
     bit_widths: list[int],
@@ -195,7 +203,7 @@ def _draw_panel(
 
     Args:
         axis: The panel drawn on.
-        variant_summaries: The base model's quantized variants.
+        variant_results: The base model's quantized variants.
         metric: The metric drawn.
         color: The base model's color.
         bit_widths: The bit widths on the x axis, from left to right.
@@ -210,13 +218,13 @@ def _draw_panel(
     style.style_axis(axis)
     if metric.equivalence_margin is not None:
         _draw_equivalence_band(axis, margin=metric.equivalence_margin * metric.factor)
-    for summary in variant_summaries:
-        quantization = summary.variant.quantization
+    for result in variant_results:
+        quantization = result.variant.quantization
         # The methods sit side by side at each bit width, centered on its tick.
         method_index = names.QUANTIZED_METHODS.index(quantization.method)
         offset = 0.24 * (method_index - (len(names.QUANTIZED_METHODS) - 1) / 2)
         x = bit_widths.index(quantization.bits) + offset
-        value = metric.value(summary)
+        value = metric.values[result.variant.name]
         if isinstance(value, statistics.Estimate):
             style.draw_interval(
                 axis, x=x, estimate=value, factor=metric.factor, color=color, zorder=2

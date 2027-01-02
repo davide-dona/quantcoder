@@ -1,4 +1,5 @@
 import dataclasses
+import math
 
 import pandas as pd
 
@@ -15,120 +16,192 @@ class VariantResults:
 
     Attributes:
         variant: The variant evaluated.
-        memory_gib: The GPU memory it needs to serve one request at its full context, in GiB.
-        fidelity: Its row of `FidelityMetrics`, or None for the BF16 baseline.
+        baseline: The results of its base model's BF16 baseline, or None for the baseline itself.
+        memory: Its `MemoryMetrics`, the GPU memory it needs to serve one request at its full
+            context.
+        fidelity: Its `perplexity`, `kl_divergence` and `token_flip_rate`. The last two compare
+            it with its baseline, so they are NaN for the baseline itself.
         sampled_problems: The `ProblemResults` of the sampled setup, indexed by question.
         greedy_problems: The `ProblemResults` of the greedy setup, indexed by question.
         tasks: The `TaskResults`, indexed by instance.
     """
 
     variant: variants.ModelVariant
-    memory_gib: float
-    fidelity: pd.Series | None
+    baseline: "VariantResults | None"
+    memory: pd.Series
+    fidelity: pd.Series
     sampled_problems: pd.DataFrame
     greedy_problems: pd.DataFrame
     tasks: pd.DataFrame
 
+    @property
+    def memory_gib(self) -> float:
+        """The GPU memory the variant needs to serve one request at its full context, in GiB."""
+        return self.memory["full_context_request_gib"]
 
-def load_results() -> dict[str, VariantResults]:
-    """Load the results of every evaluated variant.
+    @property
+    def accuracy(self) -> dict[str, pd.Series]:
+        """The accuracy on each problem or task, keyed by benchmark."""
+        return {
+            "livecodebench": self.sampled_problems["pass@1"],
+            "swe_bench": self.tasks["resolved"],
+        }
 
-    Returns:
-        dict[str, VariantResults]: The results, keyed by the variant's name.
 
-    Raises:
-        ValueError: If a variant that has some results lacks others, or a base model lacks its
-            BF16 baseline or any quantized variant.
+@dataclasses.dataclass(frozen=True, slots=True)
+class _Source:
+    """Where the stages save one kind of result.
+
+    Attributes:
+        description: What the result is called in an error.
+        stage: The stage that saves it.
+        table: The table that holds it.
+        output_name: The output of the stage that holds it, or None when a variant has one output.
+        for_baseline: Whether the BF16 baseline has this result too.
     """
-    memory_outputs = _find_outputs(
-        stage=outputs.Stage.SERVE, table=memory.MemoryMetrics
-    )
-    fidelity_outputs = _find_outputs(
-        stage=outputs.Stage.FIDELITY_COMPARE, table=fidelity_metrics.FidelityMetrics
-    )
-    sampled_outputs = _find_outputs(
+
+    description: str
+    stage: outputs.Stage
+    table: type[tables.Table]
+    output_name: str | None = None
+    for_baseline: bool = True
+
+
+_SOURCES = {
+    "memory": _Source(
+        description="memory metrics",
+        stage=outputs.Stage.SERVE,
+        table=memory.MemoryMetrics,
+    ),
+    "fidelity": _Source(
+        description="fidelity metrics",
+        stage=outputs.Stage.FIDELITY_COMPARE,
+        table=fidelity_metrics.FidelityMetrics,
+        for_baseline=False,
+    ),
+    "sampled_problems": _Source(
+        description="sampled LiveCodeBench results",
         stage=outputs.Stage.LIVECODEBENCH_GRADE,
         table=problem_results.ProblemResults,
         output_name="sampled",
-    )
-    greedy_outputs = _find_outputs(
+    ),
+    "greedy_problems": _Source(
+        description="greedy LiveCodeBench results",
         stage=outputs.Stage.LIVECODEBENCH_GRADE,
         table=problem_results.ProblemResults,
         output_name="greedy",
-    )
-    task_outputs = _find_outputs(
-        stage=outputs.Stage.SWE_BENCH_GRADE, table=task_results.TaskResults
-    )
-    outputs_by_result = {
-        "memory metrics": memory_outputs,
-        "fidelity metrics": fidelity_outputs,
-        "sampled LiveCodeBench results": sampled_outputs,
-        "greedy LiveCodeBench results": greedy_outputs,
-        "SWE-bench results": task_outputs,
-    }
-    evaluated_variants = {
-        name: output.variant
-        for found_outputs in outputs_by_result.values()
-        for name, output in found_outputs.items()
-    }
-    _check_complete(evaluated_variants, outputs_by_result=outputs_by_result)
-    return {
-        name: VariantResults(
-            variant=variant,
-            memory_gib=_load_row(memory_outputs[name], table=memory.MemoryMetrics)[
-                "full_context_request_gib"
-            ],
-            fidelity=None
-            if variant.is_baseline
-            else _load_row(
-                fidelity_outputs[name], table=fidelity_metrics.FidelityMetrics
-            ),
-            sampled_problems=problem_results.ProblemResults.load(
-                sampled_outputs[name].dir
-            ).frame.set_index("question_id"),
-            greedy_problems=problem_results.ProblemResults.load(
-                greedy_outputs[name].dir
-            ).frame.set_index("question_id"),
-            tasks=task_results.TaskResults.load(task_outputs[name].dir).frame.set_index(
-                "instance_id"
-            ),
-        )
-        for name, variant in evaluated_variants.items()
-    }
+    ),
+    "tasks": _Source(
+        description="SWE-bench results",
+        stage=outputs.Stage.SWE_BENCH_GRADE,
+        table=task_results.TaskResults,
+    ),
+}
 
 
-def _find_outputs(
-    *, stage: outputs.Stage, table: type[tables.Table], output_name: str | None = None
-) -> dict[str, outputs.SavedOutput]:
-    """Return the output of each variant that holds a table, keyed by the variant's name.
+def load_results() -> list[VariantResults]:
+    """Load the results of every evaluated variant.
 
-    A variant served more than once has one output per server. They measure the same memory, so
-    the first is returned.
+    Returns:
+        list[VariantResults]: The results, each base model's baseline before its quantized variants.
+
+    Raises:
+        ValueError: If a variant that has some results lacks others or has unfinished SWE-bench
+            tasks, or a base model lacks its BF16 baseline or any quantized variant.
     """
-    found_outputs: dict[str, outputs.SavedOutput] = {}
-    for output in outputs.SavedOutput.find(
-        stage=stage, containing=table.FILE_NAME, output_name=output_name
+    evaluated_variants: dict[str, variants.ModelVariant] = {}
+    # The frame of each source, keyed by variant name and then by source
+    frames: dict[str, dict[str, pd.DataFrame]] = {}
+    for source_name, source in _SOURCES.items():
+        for output in outputs.SavedOutput.find(
+            stage=source.stage,
+            containing=source.table.FILE_NAME,
+            output_name=source.output_name,
+        ):
+            name = output.variant.name
+            evaluated_variants[name] = output.variant
+            variant_frames = frames.setdefault(name, {})
+            # A variant served more than once has one output per server, which all measure the
+            # same memory, so the first is kept
+            if source_name not in variant_frames:
+                variant_frames[source_name] = source.table.load(output.dir).frame
+    _check_complete(evaluated_variants, frames=frames)
+
+    baselines: dict[str, VariantResults] = {}
+    quantized_results = []
+    for name, variant in sorted(
+        evaluated_variants.items(), key=lambda item: not item[1].is_baseline
     ):
-        found_outputs.setdefault(output.variant.name, output)
-    return found_outputs
+        base_model = variant.base_model.name
+        result = VariantResults(
+            variant=variant,
+            baseline=baselines.get(base_model),
+            memory=frames[name]["memory"].iloc[0],
+            fidelity=_baseline_fidelity(
+                base_model, evaluated_variants=evaluated_variants, frames=frames
+            )
+            if variant.is_baseline
+            else frames[name]["fidelity"].iloc[0],
+            sampled_problems=frames[name]["sampled_problems"].set_index("question_id"),
+            greedy_problems=frames[name]["greedy_problems"].set_index("question_id"),
+            tasks=frames[name]["tasks"].set_index("instance_id"),
+        )
+        if variant.is_baseline:
+            baselines[base_model] = result
+        else:
+            quantized_results.append(result)
+    return [*baselines.values(), *quantized_results]
+
+
+def _baseline_fidelity(
+    base_model: str,
+    *,
+    evaluated_variants: dict[str, variants.ModelVariant],
+    frames: dict[str, dict[str, pd.DataFrame]],
+) -> pd.Series:
+    """Return the fidelity of a base model's baseline, whose perplexity is saved with its quantized variants."""
+    # Every quantized variant is compared on the same text, so any of them gives the perplexity
+    quantized_name = next(
+        name
+        for name, variant in evaluated_variants.items()
+        if variant.base_model.name == base_model and not variant.is_baseline
+    )
+    return pd.Series(
+        {
+            "perplexity": frames[quantized_name]["fidelity"].iloc[0][
+                "baseline_perplexity"
+            ],
+            "kl_divergence": math.nan,
+            "token_flip_rate": math.nan,
+        }
+    )
 
 
 def _check_complete(
     evaluated_variants: dict[str, variants.ModelVariant],
     *,
-    outputs_by_result: dict[str, dict[str, outputs.SavedOutput]],
+    frames: dict[str, dict[str, pd.DataFrame]],
 ) -> None:
     """Raise an error that lists every missing result."""
     if not evaluated_variants:
         raise ValueError(f"No results in {outputs.OUTPUT_ROOT}")
     gaps = [
-        f"{name} has no {result}"
+        f"{name} has no {source.description}"
         for name, variant in sorted(evaluated_variants.items())
-        for result, found_outputs in outputs_by_result.items()
-        if name not in found_outputs
-        # The baseline is what fidelity is measured against
-        and not (variant.is_baseline and result == "fidelity metrics")
+        for source_name, source in _SOURCES.items()
+        if source_name not in frames[name]
+        and (source.for_baseline or not variant.is_baseline)
     ]
+    for name in sorted(evaluated_variants):
+        if "tasks" not in frames[name]:
+            continue
+        tasks = frames[name]["tasks"]
+        # A table counts every task, so each needs a grade, a finished trajectory and its requests
+        is_unfinished = (tasks["outcome"] == "incomplete") | tasks[
+            ["exit_reason", "input_tokens", "output_tokens"]
+        ].isna().any(axis=1)
+        if is_unfinished.any():
+            gaps.append(f"{name} has {is_unfinished.sum()} unfinished SWE-bench tasks")
     for base_model in sorted(
         {variant.base_model.name for variant in evaluated_variants.values()}
     ):
@@ -143,8 +216,3 @@ def _check_complete(
             gaps.append(f"{base_model} has no results for any quantized variant")
     if gaps:
         raise ValueError("\n  ".join(["The results are incomplete:", *gaps]))
-
-
-def _load_row(output: outputs.SavedOutput, *, table: type[tables.Table]) -> pd.Series:
-    """Return the only row of a table that holds one row per output."""
-    return table.load(output.dir).frame.iloc[0]

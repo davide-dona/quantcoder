@@ -5,9 +5,18 @@ import pandas as pd
 from scipy import stats
 
 
+@dataclasses.dataclass(frozen=True, slots=True)
+class Estimate:
+    """A mean with the bounds of its bootstrap interval, all NaN when there was nothing to average."""
+
+    value: float
+    low: float
+    high: float
+
+
 @dataclasses.dataclass
 class Bootstrap:
-    """The settings of every bootstrap interval.
+    """Estimates means with percentile bootstrap intervals, which resample the units.
 
     Attributes:
         num_resamples: The number of resamples.
@@ -19,60 +28,41 @@ class Bootstrap:
     confidence: float
     seed: int
 
-
-@dataclasses.dataclass(frozen=True, slots=True)
-class Estimate:
-    """A mean with the bounds of its bootstrap interval."""
-
-    value: float
-    low: float
-    high: float
-
-    @classmethod
-    def of_mean(cls, values: pd.Series, *, bootstrap: Bootstrap) -> "Estimate | None":
-        """Estimate a mean with its percentile bootstrap interval, which resamples the units.
+    def mean(self, values: pd.Series) -> Estimate:
+        """Estimate a mean.
 
         Args:
             values: The values averaged, one per unit, such as a problem or a task. Nulls are
                 left out.
-            bootstrap: The settings of the interval.
 
         Returns:
-            Estimate | None: The estimate, or None when there is no value.
+            Estimate: The estimate.
         """
         values = values.astype("float64").dropna()
-        if values.empty:
-            return None
-        low = high = values.iloc[0]
+        low, high = values.min(), values.max()
         # When every value is the same, scipy has nothing to resample
         if values.nunique() > 1:
             low, high = stats.bootstrap(
                 (values.to_numpy(),),
                 np.mean,
-                n_resamples=bootstrap.num_resamples,
-                confidence_level=bootstrap.confidence,
+                n_resamples=self.num_resamples,
+                confidence_level=self.confidence,
                 method="percentile",
-                rng=np.random.default_rng(bootstrap.seed),
+                rng=np.random.default_rng(self.seed),
             ).confidence_interval
-        return cls(value=values.mean(), low=low, high=high)
+        return Estimate(value=values.mean(), low=low, high=high)
 
-    @classmethod
-    def of_mean_difference(
-        cls, values: pd.Series, *, reference: pd.Series, bootstrap: Bootstrap
-    ) -> "Estimate | None":
+    def mean_difference(self, values: pd.Series, *, reference: pd.Series) -> Estimate:
         """Estimate the mean difference between two variants, paired over the units both have a value for.
 
         Args:
             values: The variant's results, indexed by unit.
             reference: The results subtracted from them, indexed by unit.
-            bootstrap: The settings of the interval.
 
         Returns:
-            Estimate | None: The estimate, or None when the two share no unit with a value.
+            Estimate: The estimate.
         """
-        return cls.of_mean(
-            _paired_differences(values, reference=reference), bootstrap=bootstrap
-        )
+        return self.mean(_paired_differences(values, reference=reference))
 
 
 @dataclasses.dataclass(frozen=True, slots=True)

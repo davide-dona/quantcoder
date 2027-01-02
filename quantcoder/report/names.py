@@ -23,6 +23,8 @@ METRIC_NAMES = {
     "kl_divergence": "KL divergence",
     "token_flip_rate": "Token flip rate",
 }
+# The KL divergence is shown in thousandths of a nat.
+KL_DIVERGENCE_FACTOR = 1e3
 # The names of the errors of a LiveCodeBench generation, keyed like `OUTCOMES` without `passed`.
 ERROR_NAMES = {
     "output_limit": "Output limit",
@@ -31,6 +33,13 @@ ERROR_NAMES = {
     "wrong_answer": "Wrong answer",
     "runtime_error": "Runtime error",
     "time_limit": "Time limit",
+}
+# The names of the outcomes of a SWE-bench patch, keyed by the outcome the harness graded.
+PATCH_OUTCOME_NAMES = {
+    "resolved": "Resolved",
+    "unresolved": "Unresolved",
+    "empty_patch": "Empty",
+    "error": "Error",
 }
 # The names of the reasons the SWE-bench agent stopped, keyed like `EXIT_REASONS`.
 EXIT_REASON_NAMES = {
@@ -68,25 +77,3 @@ def variant_name(variant: variants.ModelVariant) -> str:
     if variant.is_baseline:
         return name
     return f"{name} {precision_name(variant.quantization.bits)}"
-
-
-def variant_rank(variant: variants.ModelVariant) -> tuple[int, int, int]:
-    """Return the sort key that puts variants in the order of every table.
-
-    They go by base model, then from most to fewest bits with the baseline first, then by method.
-
-    Args:
-        variant: The variant.
-
-    Returns:
-        tuple[int, int, int]: The key.
-
-    Raises:
-        ValueError: If the base model or the method has no display name.
-    """
-    base_model, method = variant.base_model.name, variant.quantization.method
-    if base_model not in MODEL_NAMES or method not in METHOD_NAMES:
-        raise ValueError(f"{variant.name} has no display name for its model or method")
-    # The baseline is the only variant at 16 bits
-    bits = 16 if variant.is_baseline else variant.quantization.bits
-    return list(MODEL_NAMES).index(base_model), -bits, list(METHOD_NAMES).index(method)
