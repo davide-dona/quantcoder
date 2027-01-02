@@ -43,7 +43,7 @@ PATCH_OUTCOME_NAMES = {
 }
 # The names of the reasons the SWE-bench agent stopped, keyed like `EXIT_REASONS`.
 EXIT_REASON_NAMES = {
-    "submit": "Submit",
+    "submit": "Submission",
     "request_limit": "Request limit",
     "context_limit": "Context limit",
     "format_errors": "Format errors",
