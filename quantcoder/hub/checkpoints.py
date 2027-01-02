@@ -80,21 +80,18 @@ def download_base_weights(base_model: model_variants.BaseModel) -> pathlib.Path:
     return _download_weights(repo_id=base_model.hf_id, revision=base_model.revision)
 
 
-def download_variant_weights(
-    *, variant: model_variants.ModelVariant, base_model: model_variants.BaseModel
-) -> pathlib.Path:
+def download_variant_weights(variant: model_variants.ModelVariant) -> pathlib.Path:
     """Return the local snapshot of a variant, downloading it if the cache does not hold it.
 
     Args:
         variant: The variant.
-        base_model: The base model of the variant.
 
     Returns:
         Path: The snapshot directory, of the official checkpoint when the variant is the
             baseline. Its name is the commit it holds.
     """
     if variant.is_baseline:
-        return download_base_weights(base_model)
+        return download_base_weights(variant.base_model)
     return _download_weights(repo_id=VARIANTS_REPO, revision=variant.name)
 
 

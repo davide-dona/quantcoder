@@ -7,7 +7,7 @@ defaults:
   - /endpoint
   # Greedy decoding, as on the leaderboard.
   - /decoding: greedy
-  - /swe_bench_tasks
+  - /datasets/swe_bench_tasks
   - _self_
 
 agent:

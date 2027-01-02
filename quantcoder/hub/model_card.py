@@ -7,7 +7,6 @@ from quantcoder.hub import checkpoints
 def variant_card(
     *,
     variant: model_variants.ModelVariant,
-    base_model: model_variants.BaseModel,
     corpus_hf_id: str,
     num_samples: int,
     max_seq_length: int,
@@ -16,7 +15,6 @@ def variant_card(
 
     Args:
         variant: The quantized variant.
-        base_model: The base model it was quantized from.
         corpus_hf_id: The Hub id of the dataset the calibration samples were drawn from.
         num_samples: How many calibration samples were used.
         max_seq_length: The length in tokens each calibration sample was cut to.
@@ -27,8 +25,7 @@ def variant_card(
     template = pathlib.Path(__file__).with_name("model_card.md").read_text()
     return template.format(
         variant=variant,
-        base_model=base_model,
-        method=variant.quantization_method.upper(),
+        method=variant.quantization.method.upper(),
         corpus_hf_id=corpus_hf_id,
         num_samples=num_samples,
         max_seq_length=max_seq_length,

@@ -33,7 +33,7 @@ config_store.ConfigStore.instance().store(
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: LiveCodeBenchGradeConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
     # Skip the run if it is already graded
@@ -74,8 +74,6 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         problem_results.ProblemResults.of(generations=generations, grades=grades).save(
             work_dir
         )
-
-    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

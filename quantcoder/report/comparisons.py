@@ -1,7 +1,7 @@
 import pandas as pd
 
 from quantcoder import model_variants
-from quantcoder.benchmarks import summaries
+from quantcoder.benchmarks import summary
 
 
 def with_baseline_perplexity(fidelity: pd.DataFrame) -> pd.DataFrame:
@@ -19,7 +19,12 @@ def with_baseline_perplexity(fidelity: pd.DataFrame) -> pd.DataFrame:
     baseline_perplexity = fidelity.groupby("base_model")["baseline_perplexity"].first()
     baselines = pd.DataFrame(
         [
-            model_variants.ModelVariant.baseline_of(base_model).identity()
+            model_variants.VariantIdentity(
+                base_model=base_model,
+                quantization_method=model_variants.BASELINE_METHOD,
+                bits=None,
+                group_size=None,
+            ).row()
             | {"perplexity": perplexity}
             for base_model, perplexity in baseline_perplexity.items()
         ]
@@ -32,8 +37,8 @@ def pair_comparisons(
     problems: pd.DataFrame,
     tasks: pd.DataFrame,
     memory: pd.DataFrame,
-    pairs: list[summaries.VariantPair],
-    bootstrap: summaries.Bootstrap,
+    pairs: list[summary.VariantPair],
+    bootstrap: summary.Bootstrap,
 ) -> pd.DataFrame:
     """Return each pair's memory and paired accuracy differences, as the larger model minus the smaller.
 
@@ -51,7 +56,7 @@ def pair_comparisons(
             prefixed `larger_` and `smaller_`. A value is null while a variant it needs has
             no results.
     """
-    frame = summaries.compare_pairs(
+    frame = summary.compare_pairs(
         problems[problems["run_name"] == "sampled"],
         unit_column="question_id",
         value_column="pass@1",
@@ -59,7 +64,7 @@ def pair_comparisons(
         pairs=pairs,
         bootstrap=bootstrap,
     ).merge(
-        summaries.compare_pairs(
+        summary.compare_pairs(
             tasks,
             unit_column="instance_id",
             value_column="resolved",
@@ -72,7 +77,7 @@ def pair_comparisons(
     )
     # Each side's identity, which names it in the table, and its memory
     variants = memory[
-        [*model_variants.ModelVariant.IDENTITY_COLUMNS, "full_context_request_gib"]
+        [*model_variants.VariantIdentity.COLUMNS, "full_context_request_gib"]
     ].rename(columns={"full_context_request_gib": "gib"})
     for side in ("larger", "smaller"):
         frame = frame.merge(

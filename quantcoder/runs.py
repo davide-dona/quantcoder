@@ -17,7 +17,7 @@ from quantcoder import model_variants, tables
 
 # The directory every stage writes under, relative to where a script is started.
 OUTPUT_ROOT = pathlib.Path("outputs")
-# Where a quantize run keeps the checkpoint that the upload stage publishes.
+# Where a quantize run keeps its checkpoint.
 CHECKPOINT_DIR_NAME = "checkpoint"
 _RECORD_FILE = "run.json"
 _CONFIG_FILE = "config.yaml"
@@ -124,7 +124,7 @@ class StageRun:
     ) -> Iterator[pathlib.Path]:
         """Yield a fresh working directory that becomes the run directory only if the block completes.
 
-        Leftovers of a crashed attempt are discarded.
+        Leftovers of a crashed attempt are discarded, and the run directory is printed at the end.
 
         Args:
             config: The stage's config dataclass, saved with the run.
@@ -140,6 +140,7 @@ class StageRun:
         self._write_record(work_dir, config=config, environment=environment)
         yield work_dir
         work_dir.rename(self.dir)
+        print(f"Run directory: {self.dir}")
 
     def create(self, *, config: Any, environment: dict[str, Any]) -> pathlib.Path:
         """Create the run directory and its record at once, for a run that never ends on its own, such as a server.
@@ -163,6 +164,14 @@ class StageRun:
         """
         return yaml.safe_load((self.dir / _CONFIG_FILE).read_text())
 
+    def read_record(self) -> dict[str, Any]:
+        """Read the record of what produced the run.
+
+        Returns:
+            dict[str, Any]: The record, such as the run's `started_at` and `git_revision`.
+        """
+        return json.loads((self.dir / _RECORD_FILE).read_text())
+
     def _write_record(
         self, run_dir: pathlib.Path, *, config: Any, environment: dict[str, Any]
     ) -> None:
@@ -173,7 +182,6 @@ class StageRun:
         record = {
             "stage": self.stage,
             "run_name": self.run_name,
-            "identity": self.variant.identity(),
             "environment": environment,
             "command": sys.argv,
             "started_at": datetime.datetime.now(datetime.UTC).isoformat(
@@ -203,7 +211,7 @@ def collect(
             and its `run_name`.
     """
     schema = {
-        **model_variants.ModelVariant.IDENTITY_COLUMNS,
+        **model_variants.VariantIdentity.COLUMNS,
         "run_name": "string",
         **table.COLUMNS,
     }
@@ -221,13 +229,24 @@ def collect(
         record = json.loads(record_path.read_text())
         frames.append(
             table.load(run_dir).frame.assign(
-                **record["identity"], run_name=record["run_name"]
+                **_read_identity(run_dir).row(), run_name=record["run_name"]
             )
         )
     if not frames:
         return pd.DataFrame(columns=list(schema)).astype(schema)
     return pd.concat(
         [frame[list(schema)].astype(schema) for frame in frames], ignore_index=True
+    )
+
+
+def _read_identity(run_dir: pathlib.Path) -> model_variants.VariantIdentity:
+    """Return the identity of the variant a run is for, from the config saved with the run."""
+    config = yaml.safe_load((run_dir / _CONFIG_FILE).read_text())
+    return model_variants.VariantIdentity(
+        base_model=config["model"]["name"],
+        quantization_method=config["quantization"]["method"],
+        bits=config["quantization"]["bits"],
+        group_size=config["quantization"]["group_size"],
     )
 
 

@@ -9,8 +9,7 @@ import omegaconf
 import torch
 from hydra.core import config_store
 
-from quantcoder import model_variants, runs
-from quantcoder.hub import checkpoints
+from quantcoder import model_variants, runs, weights
 from quantcoder.serving import memory_metrics, request_log
 from quantcoder.serving import server as vllm_server
 
@@ -19,6 +18,7 @@ from quantcoder.serving import server as vllm_server
 class ServeConfig:
     model: model_variants.BaseModel
     quantization: model_variants.Quantization
+    local_weights: bool
     vllm: vllm_server.VllmSettings
     endpoint: vllm_server.Endpoint
     startup_timeout_s: float
@@ -31,12 +31,12 @@ config_store.ConfigStore.instance().store(name="serve_schema", node=ServeConfig)
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: ServeConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
-    # Download the variant's weights: the official checkpoint for BF16, its branch otherwise
-    weights_dir = checkpoints.download_variant_weights(
-        variant=model_variant, base_model=config.model
+    # Get the variant's weights, from the Hub or from its local quantize run
+    variant_weights = weights.VariantWeights.of(
+        variant=model_variant, local=config.local_weights
     )
     # Create a new timestamped run for this server, with its record
     run_dir = runs.StageRun(
@@ -46,7 +46,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     ).create(
         config=config,
         environment={
-            "weights_commit": weights_dir.name,
+            "weights_version": variant_weights.version,
             "vllm_version": metadata.version("vllm"),
             "gpus": [
                 torch.cuda.get_device_name(index)
@@ -57,7 +57,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
 
     # Start the server, which appends every request to the run's request log
     with vllm_server.VllmServer.start(
-        weights_dir=weights_dir,
+        weights_dir=variant_weights.dir,
         served_model_name=model_variant.name,
         vllm=config.vllm,
         endpoint=config.endpoint,
@@ -71,7 +71,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         server.wait_until_ready(config.startup_timeout_s)
         # Once loaded, save the memory the variant needs at the full context
         memory_metrics.MemoryMetrics.of(
-            weights_dir=weights_dir,
+            weights_dir=variant_weights.dir,
             loaded_weights_gib=server.read_loaded_weights_gib(),
             max_model_len=config.vllm.max_model_len,
         ).save(run_dir)

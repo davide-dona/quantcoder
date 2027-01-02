@@ -101,7 +101,7 @@ class Mean(Metric):
         return _mean_with_interval(
             values, name=name, bootstrap=bootstrap
         ) | _mean_with_interval(
-            _paired_differences(units[self.column], baseline=baseline[self.column]),
+            _paired_differences(units[self.column], reference=baseline[self.column]),
             name=f"{name}_difference",
             bootstrap=bootstrap,
         )
@@ -173,7 +173,7 @@ class Flips(Metric):
         """
         # A verdict is 0 or 1, so a difference of -1 is a pass that became a fail
         differences = _paired_differences(
-            units[self.column], baseline=baseline[self.column]
+            units[self.column], reference=baseline[self.column]
         )
         if differences.empty:
             return {}
@@ -207,7 +207,7 @@ def summarize(
             `summary_columns` of every metric. The differences and flips are null for a
             baseline and for a variant whose baseline has no results yet.
     """
-    identity_columns = model_variants.ModelVariant.IDENTITY_COLUMNS
+    identity_columns = model_variants.VariantIdentity.COLUMNS
     units = units.set_index(unit_column)
     rows = []
     for _, variant_units in units.groupby("variant"):
@@ -254,12 +254,12 @@ def compare_pairs(
             interval in `<name>_low` and `<name>_high`. The difference is null when the two
             share no unit with a value.
     """
-    values = units.set_index(unit_column)
+    units = units.set_index(unit_column)
     rows = []
     for pair in pairs:
         differences = _paired_differences(
-            values.loc[values["variant"] == pair.larger, value_column],
-            baseline=values.loc[values["variant"] == pair.smaller, value_column],
+            units.loc[units["variant"] == pair.larger, value_column],
+            reference=units.loc[units["variant"] == pair.smaller, value_column],
         )
         rows.append(
             dataclasses.asdict(pair)
@@ -273,20 +273,20 @@ def _interval_columns(name: str) -> list[str]:
     return [name, f"{name}_low", f"{name}_high"]
 
 
-def _paired_differences(variant: pd.Series, *, baseline: pd.Series) -> pd.Series:
-    """Subtract a baseline's result from a variant's, unit by unit.
+def _paired_differences(values: pd.Series, *, reference: pd.Series) -> pd.Series:
+    """Subtract a reference variant's results from another variant's, unit by unit.
 
     Args:
-        variant: The variant's results, indexed by unit.
-        baseline: The baseline's results, indexed by unit.
+        values: The variant's results, indexed by unit.
+        reference: The results subtracted from them, indexed by unit.
 
     Returns:
         pd.Series: The differences, over the units where neither is null.
     """
-    variant, baseline = variant.astype("float64").align(
-        baseline.astype("float64"), join="inner"
+    values, reference = values.astype("float64").align(
+        reference.astype("float64"), join="inner"
     )
-    return (variant - baseline).dropna()
+    return (values - reference).dropna()
 
 
 def _mean_with_interval(

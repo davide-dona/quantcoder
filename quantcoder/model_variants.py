@@ -1,5 +1,5 @@
 import dataclasses
-from typing import Any, Self
+from typing import Any
 
 BASELINE_METHOD = "bf16"
 
@@ -32,11 +32,19 @@ class Quantization:
     recipe: list[Any]
 
 
-@dataclasses.dataclass(frozen=True, slots=True)
-class ModelVariant:
-    """One base model at one quantization method and bit width."""
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class VariantIdentity:
+    """The plain facts that tell one model variant from another.
 
-    IDENTITY_COLUMNS = {
+    Attributes:
+        base_model: The base model's name, such as `qwen3.5-9b`.
+        quantization_method: The method's name, `bf16` for the unquantized baseline.
+        bits: The bit width of the weights, or None for the baseline.
+        group_size: How many neighboring weights of a row share one scale, or None for the baseline.
+    """
+
+    # The columns that identify a variant in a table, each a field or property, with its pandas dtype.
+    COLUMNS = {
         "variant": "string",
         "base_model": "string",
         "quantization_method": "string",
@@ -49,66 +57,51 @@ class ModelVariant:
     bits: int | None
     group_size: int | None
 
-    @classmethod
-    def of(cls, *, base_model: BaseModel, quantization: Quantization) -> Self:
-        """Return the variant that a quantization makes of a base model.
-
-        Args:
-            base_model: The base model.
-            quantization: The quantization applied to it.
-
-        Returns:
-            Self: The variant, which is the BF16 baseline when the method is `bf16`.
-        """
-        return cls(
-            base_model=base_model.name,
-            quantization_method=quantization.method,
-            bits=quantization.bits,
-            group_size=quantization.group_size,
-        )
-
-    @classmethod
-    def baseline_of(cls, base_model: str) -> Self:
-        """Return the BF16 baseline of a base model.
-
-        Args:
-            base_model: The base model's name, such as `qwen3.5-9b`.
-
-        Returns:
-            Self: The unquantized variant.
-        """
-        return cls(
-            base_model=base_model,
-            quantization_method=BASELINE_METHOD,
-            bits=None,
-            group_size=None,
-        )
-
     @property
     def is_baseline(self) -> bool:
         """Whether this is the unquantized model."""
         return self.quantization_method == BASELINE_METHOD
 
     @property
-    def name(self) -> str:
-        """The name that identifies the variant everywhere, including its branch on the Hub.
-
-        For example `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline.
-        """
+    def variant(self) -> str:
+        """The variant's name, such as `qwen3.5-9b-gptq-w4-g128`, or `qwen3.5-9b-bf16` for the baseline."""
+        name = f"{self.base_model}-{self.quantization_method}"
         if self.is_baseline:
-            return f"{self.base_model}-{BASELINE_METHOD}"
-        return f"{self.base_model}-{self.quantization_method}-w{self.bits}-g{self.group_size}"
+            return name
+        return f"{name}-w{self.bits}-g{self.group_size}"
 
-    def identity(self) -> dict[str, str | int | bool | None]:
-        """Return the fields that name the variant in a run record, which later stages read back.
+    def row(self) -> dict[str, str | int | bool | None]:
+        """Return the identity as the cells of a table row.
 
         Returns:
-            dict[str, str | int | bool | None]: The `IDENTITY_COLUMNS` of the variant, `variant` being its name.
+            dict[str, str | int | bool | None]: The value of each of the `COLUMNS`.
         """
-        return {
-            "variant": self.name,
-            "base_model": self.base_model,
-            "quantization_method": self.quantization_method,
-            "bits": self.bits,
-            "is_baseline": self.is_baseline,
-        }
+        return {column: getattr(self, column) for column in self.COLUMNS}
+
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class ModelVariant:
+    """One base model at one quantization method and bit width."""
+
+    base_model: BaseModel
+    quantization: Quantization
+
+    @property
+    def identity(self) -> VariantIdentity:
+        """The facts that tell this variant from the others."""
+        return VariantIdentity(
+            base_model=self.base_model.name,
+            quantization_method=self.quantization.method,
+            bits=self.quantization.bits,
+            group_size=self.quantization.group_size,
+        )
+
+    @property
+    def is_baseline(self) -> bool:
+        """Whether this is the unquantized model."""
+        return self.identity.is_baseline
+
+    @property
+    def name(self) -> str:
+        """The name that identifies the variant everywhere, including its branch on the Hub."""
+        return self.identity.variant

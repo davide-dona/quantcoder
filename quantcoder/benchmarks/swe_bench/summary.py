@@ -1,6 +1,6 @@
 import pandas as pd
 
-from quantcoder.benchmarks import summaries
+from quantcoder.benchmarks import summary
 from quantcoder.benchmarks.swe_bench import trajectories
 
 
@@ -8,7 +8,7 @@ def summarize_tasks(
     tasks: pd.DataFrame,
     *,
     loop_min_repeated_tool_calls: int,
-    bootstrap: summaries.Bootstrap,
+    bootstrap: summary.Bootstrap,
 ) -> pd.DataFrame:
     """Return each variant's SWE-bench Verified Mini metrics: how often it solves a task, how its trajectories fail and the effort of those it submits.
 
@@ -27,36 +27,36 @@ def summarize_tasks(
             and output tokens over them. The accuracy and the two means have their interval
             and difference to BF16.
     """
-    return summaries.summarize(
+    return summary.summarize(
         _with_task_conditions(
             tasks, loop_min_repeated_tool_calls=loop_min_repeated_tool_calls
         ),
         unit_column="instance_id",
         metrics=[
-            summaries.Mean(column="resolved", name="accuracy", compared=True),
-            summaries.Flips("resolved"),
+            summary.Mean(column="resolved", name="accuracy", compared=True),
+            summary.Flips("resolved"),
             *(
-                summaries.Mean(
+                summary.Mean(
                     column=f"stopped_by_{reason}", name=f"share_exit_reason_{reason}"
                 )
                 for reason in trajectories.EXIT_REASONS
             ),
             *(
-                summaries.Count(
+                summary.Count(
                     column=f"stopped_by_{reason}", name=f"num_exit_reason_{reason}"
                 )
                 for reason in trajectories.EXIT_REASONS
             ),
-            summaries.Count(column="has_loop", name="num_tasks_with_loop"),
-            summaries.Count(
+            summary.Count(column="has_loop", name="num_tasks_with_loop"),
+            summary.Count(
                 column="has_malformed_tool_call",
                 name="num_tasks_with_malformed_tool_call",
             ),
-            summaries.Count(column="resolved", name="num_resolved"),
-            summaries.Mean(column="empty_submission", name="empty_submission_rate"),
-            summaries.Count(column="shared_submission", name="num_shared_submissions"),
-            summaries.Mean(column="shared_num_model_requests", compared=True),
-            summaries.Mean(column="shared_output_tokens", compared=True),
+            summary.Count(column="resolved", name="num_resolved"),
+            summary.Mean(column="empty_submission", name="empty_submission_rate"),
+            summary.Count(column="shared_submission", name="num_shared_submissions"),
+            summary.Mean(column="shared_num_model_requests", compared=True),
+            summary.Mean(column="shared_output_tokens", compared=True),
         ],
         bootstrap=bootstrap,
     )

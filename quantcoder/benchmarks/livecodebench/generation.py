@@ -48,7 +48,7 @@ def generate_code(
     *,
     problems: list[code_generation_benchmark.CodeGenerationProblem],
     client: openai.OpenAI,
-    model: str,
+    served_model_name: str,
     decoding: vllm_decoding.Decoding,
     max_output_tokens: int,
     num_generations: int,
@@ -60,7 +60,7 @@ def generate_code(
     Args:
         problems: The problems.
         client: The client of the server.
-        model: The served model name.
+        served_model_name: The model name the vLLM server serves, which is the variant's name.
         decoding: The decoding settings.
         max_output_tokens: The most tokens a generation may have.
         num_generations: The number of generations per problem.
@@ -82,7 +82,7 @@ def generate_code(
         problem_index, generation_index = job
         problem = problems[problem_index]
         response = client.chat.completions.create(
-            model=model,
+            model=served_model_name,
             messages=code_generation_prompts.format_prompt_generation(problem, style),
             temperature=decoding.temperature,
             top_p=decoding.top_p,

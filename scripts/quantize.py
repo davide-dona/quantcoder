@@ -1,17 +1,13 @@
 import dataclasses
 
-import datasets
 import hydra
-import llmcompressor
 import numpy as np
 import omegaconf
 import torch
 import transformers
-from compressed_tensors import offload
 from hydra.core import config_store
-from llmcompressor import utils as llmcompressor_utils
 
-from quantcoder import corpus, model_variants, runs
+from quantcoder import corpus, model_variants, quantization, runs
 from quantcoder.hub import checkpoints
 
 
@@ -31,7 +27,7 @@ config_store.ConfigStore.instance().store(name="quantize_schema", node=QuantizeC
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: QuantizeConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
     if model_variant.is_baseline:
@@ -56,14 +52,10 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         num_samples=config.num_samples,
         generator=generator,
     )
-    calibration_set = datasets.Dataset.from_dict(
-        {
-            "input_ids": corpus.encode_rows(
-                calibration_rows,
-                tokenizer=processor.tokenizer,
-                max_seq_length=config.corpus.max_seq_length,
-            )
-        }
+    calibration_sequences = corpus.encode_rows(
+        calibration_rows,
+        tokenizer=processor.tokenizer,
+        max_seq_length=config.corpus.max_seq_length,
     )
 
     with run.open(
@@ -74,31 +66,17 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         },
     ) as work_dir:
         print(
-            f"Quantizing {model_variant.name} on {len(calibration_rows)} calibration samples"
+            f"Quantizing {model_variant.name} on {len(calibration_sequences)} calibration samples"
         )
-        # Load the base model in BF16 on the GPU
-        with llmcompressor_utils.load_context(
-            transformers.AutoModelForImageTextToText, load_mtp=False
-        ):
-            model = transformers.AutoModelForImageTextToText.from_pretrained(
-                base_dir, dtype=torch.bfloat16, device_map="cuda"
-            )
-        offload.set_onload_device(model, "cuda")
-        # Calibrate and quantize the model with the method's recipe
-        llmcompressor.oneshot(
-            model=model,
+        # Quantize the base model with the method's recipe, and save its checkpoint
+        quantization.quantize_model(
+            base_dir=base_dir,
             processor=processor,
             recipe=hydra.utils.instantiate(config.quantization.recipe, _convert_="all"),
-            dataset=calibration_set,
-            num_calibration_samples=config.num_samples,
+            calibration_sequences=calibration_sequences,
             max_seq_length=config.corpus.max_seq_length,
-            shuffle_calibration_samples=False,
+            checkpoint_dir=work_dir / runs.CHECKPOINT_DIR_NAME,
         )
-        # Save the compressed checkpoint with its processor, for the upload stage
-        model.save_pretrained(work_dir / runs.CHECKPOINT_DIR_NAME, save_compressed=True)
-        processor.save_pretrained(work_dir / runs.CHECKPOINT_DIR_NAME)
-
-    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

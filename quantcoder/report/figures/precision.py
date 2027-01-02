@@ -146,21 +146,14 @@ def _plot_against_precision(
         path: The `.pdf` file written.
         shared_label: The label left of every row, when the rows draw the same quantity.
     """
-    bits = sorted(
+    bit_widths = sorted(
         {
-            int(bit_width)
+            int(bits)
             for metric in metrics
-            for bit_width in metric.frame.loc[
-                ~metric.frame["is_baseline"], "bits"
-            ].dropna()
+            for bits in metric.frame.loc[~metric.frame["is_baseline"], "bits"].dropna()
         },
         reverse=True,
     )
-    # The methods sit side by side at each bit width, centered on its tick.
-    method_offsets = {
-        method: 0.24 * (index - (len(names.QUANTIZED_METHODS) - 1) / 2)
-        for index, method in enumerate(names.QUANTIZED_METHODS)
-    }
     with style.paper_figure(
         path=path,
         height_in=1.5 * len(metrics) + 0.35,
@@ -177,43 +170,9 @@ def _plot_against_precision(
             ):
                 if row_index == 0:
                     axis.set_title(model_name)
-                if metric.log_scale:
-                    axis.set_yscale("log")
-                axis.set_xticks(
-                    range(len(bits)), labels=[names.precision_name(b) for b in bits]
+                _draw_panel(
+                    axis, metric=metric, base_model=base_model, bit_widths=bit_widths
                 )
-                axis.set_xlim(-0.5, len(bits) - 0.5)
-                style.style_axis(axis)
-                if metric.equivalence_margin is not None:
-                    axis.axhline(
-                        0,
-                        color=style.SECONDARY_COLOR,
-                        linewidth=0.8,
-                        zorder=1,
-                    )
-                    margin = metric.equivalence_margin * metric.factor
-                    axis.axhspan(
-                        -margin,
-                        margin,
-                        color=style.SECONDARY_COLOR,
-                        alpha=_MARGIN_ALPHA,
-                        linewidth=0.0,
-                        zorder=0,
-                    )
-                rows = metric.frame[metric.frame["base_model"] == base_model]
-                for method in names.QUANTIZED_METHODS:
-                    for position, bit_width in enumerate(bits):
-                        _draw_variant(
-                            axis,
-                            variant=rows[
-                                (rows["quantization_method"] == method)
-                                & (rows["bits"] == bit_width)
-                            ],
-                            metric=metric,
-                            method_style=style.METHOD_STYLES[method],
-                            x=position + method_offsets[method],
-                            color=style.MODEL_COLORS[base_model],
-                        )
         if shared_label is not None:
             figure.supylabel(shared_label)
         figure.legend(
@@ -221,6 +180,62 @@ def _plot_against_precision(
             loc="outside upper center",
             ncol=len(legend_handles),
         )
+
+
+def _draw_panel(
+    axis: plt.Axes, *, metric: _Metric, base_model: str, bit_widths: list[int]
+) -> None:
+    """Draw one metric of every quantized variant of one base model.
+
+    Args:
+        axis: The panel drawn on.
+        metric: The metric drawn.
+        base_model: The base model whose variants are drawn.
+        bit_widths: The bit widths on the x axis, from left to right.
+    """
+    if metric.log_scale:
+        axis.set_yscale("log")
+    axis.set_xticks(
+        range(len(bit_widths)),
+        labels=[names.precision_name(bits) for bits in bit_widths],
+    )
+    axis.set_xlim(-0.5, len(bit_widths) - 0.5)
+    style.style_axis(axis)
+    if metric.equivalence_margin is not None:
+        _draw_equivalence_band(axis, margin=metric.equivalence_margin * metric.factor)
+    rows = metric.frame[metric.frame["base_model"] == base_model]
+    for method_index, method in enumerate(names.QUANTIZED_METHODS):
+        # The methods sit side by side at each bit width, centered on its tick.
+        offset = 0.24 * (method_index - (len(names.QUANTIZED_METHODS) - 1) / 2)
+        for position, bits in enumerate(bit_widths):
+            _draw_variant(
+                axis,
+                variant=rows[
+                    (rows["quantization_method"] == method) & (rows["bits"] == bits)
+                ],
+                metric=metric,
+                method_style=style.METHOD_STYLES[method],
+                x=position + offset,
+                color=style.MODEL_COLORS[base_model],
+            )
+
+
+def _draw_equivalence_band(axis: plt.Axes, *, margin: float) -> None:
+    """Draw the line at zero, which is BF16, and the band of differences that count as equivalent to it.
+
+    Args:
+        axis: The panel drawn on.
+        margin: The half-width of the band, in the units displayed.
+    """
+    axis.axhline(0, color=style.SECONDARY_COLOR, linewidth=0.8, zorder=1)
+    axis.axhspan(
+        -margin,
+        margin,
+        color=style.SECONDARY_COLOR,
+        alpha=_MARGIN_ALPHA,
+        linewidth=0.0,
+        zorder=0,
+    )
 
 
 def _draw_variant(

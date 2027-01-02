@@ -4,7 +4,7 @@ defaults:
   - /stages/_defaults
   - /model: ???
   - /quantization: ???
-  - /corpus
+  - /datasets/corpus
   - _self_
 
 # Every quantization method calibrates on the same samples, in the same order.

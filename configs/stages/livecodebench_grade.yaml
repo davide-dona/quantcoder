@@ -6,7 +6,7 @@ defaults:
   - /quantization: bf16
   # The setup whose generations are graded.
   - /livecodebench_generation: sampled
-  - /livecodebench_problems
+  - /datasets/livecodebench_problems
   - _self_
 
 num_workers: 8

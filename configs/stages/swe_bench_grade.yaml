@@ -4,7 +4,7 @@ defaults:
   - /stages/_defaults
   - /model: ???
   - /quantization: bf16
-  - /swe_bench_tasks
+  - /datasets/swe_bench_tasks
   - _self_
 
 num_workers: 8

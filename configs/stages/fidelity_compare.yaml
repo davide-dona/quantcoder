@@ -4,9 +4,11 @@ defaults:
   - /stages/_defaults
   - /model: ???
   - /quantization: ???
-  - /corpus
+  - /datasets/corpus
   - _self_
 
+# Whether to load the checkpoint of the local quantize run instead of the published one.
+local_weights: false
 num_sequences: 256
 # The GPUs of each model. A 27B model in BF16 needs two.
 baseline_gpus: [0]

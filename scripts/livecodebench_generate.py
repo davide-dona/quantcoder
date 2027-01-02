@@ -38,7 +38,7 @@ config_store.ConfigStore.instance().store(
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: LiveCodeBenchGenerateConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
     generation_setup = config.livecodebench_generation
@@ -73,7 +73,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         generations = generation.generate_code(
             problems=problems,
             client=client,
-            model=model_variant.name,
+            served_model_name=model_variant.name,
             decoding=generation_setup.decoding,
             max_output_tokens=config.max_output_tokens,
             num_generations=generation_setup.num_generations,
@@ -81,8 +81,6 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             num_workers=config.num_workers,
         )
         generations.save(work_dir)
-
-    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

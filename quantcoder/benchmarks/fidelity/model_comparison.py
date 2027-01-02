@@ -16,7 +16,7 @@ def compare_models(
     *,
     baseline: transformers.PreTrainedModel,
     variant: transformers.PreTrainedModel,
-    input_ids: list[list[int]],
+    sequences: list[list[int]],
 ) -> fidelity_metrics.FidelityMetrics:
     """Compare the next-token distributions of two models at every position of every sequence.
 
@@ -26,7 +26,7 @@ def compare_models(
     Args:
         baseline: The BF16 model.
         variant: The quantized model.
-        input_ids: The token ids of each sequence.
+        sequences: The token ids of each sequence.
 
     Returns:
         FidelityMetrics: The averages over every prediction of every sequence.
@@ -34,13 +34,11 @@ def compare_models(
     # Compare all the sequences, summing the partial results
     with torch.inference_mode():
         sums = sum(
-            _compare_sequence(
-                baseline=baseline, variant=variant, input_ids=sequence_ids
-            )
-            for sequence_ids in tqdm.tqdm(input_ids, unit="sequence")
+            _compare_sequence(baseline=baseline, variant=variant, input_ids=input_ids)
+            for input_ids in tqdm.tqdm(sequences, unit="sequence")
         )
     # Average the sums over every prediction of every sequence
-    num_predictions = sum(len(sequence_ids) - 1 for sequence_ids in input_ids)
+    num_predictions = sum(len(input_ids) - 1 for input_ids in sequences)
     baseline_nll, variant_nll, kl_divergence, token_flip_rate = (
         sums / num_predictions
     ).tolist()

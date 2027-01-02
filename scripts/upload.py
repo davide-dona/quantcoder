@@ -21,7 +21,7 @@ config_store.ConfigStore.instance().store(name="upload_schema", node=UploadConfi
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: UploadConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
     # Describe the checkpoint as its quantize run made it
@@ -29,7 +29,6 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     quantize_config = quantize_run.read_config()
     card = model_card.variant_card(
         variant=model_variant,
-        base_model=config.model,
         corpus_hf_id=quantize_config["corpus"]["hf_id"],
         num_samples=quantize_config["num_samples"],
         max_seq_length=quantize_config["corpus"]["max_seq_length"],

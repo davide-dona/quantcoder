@@ -1,12 +1,12 @@
 import pandas as pd
 
 from quantcoder import model_variants
-from quantcoder.benchmarks import summaries
+from quantcoder.benchmarks import summary
 from quantcoder.benchmarks.livecodebench import outcomes, problem_results
 
 
 def summarize_problems(
-    problems: pd.DataFrame, *, bootstrap: summaries.Bootstrap
+    problems: pd.DataFrame, *, bootstrap: summary.Bootstrap
 ) -> pd.DataFrame:
     """Return each variant's LiveCodeBench metrics: means over problems on the sampled runs, and flips on the greedy runs.
 
@@ -23,35 +23,35 @@ def summarize_problems(
             greedy verdict in each direction. A variant with only one kind of run has nulls
             for the other's metrics.
     """
-    sampled = summaries.summarize(
+    sampled = summary.summarize(
         problems[problems["run_name"] == "sampled"],
         unit_column="question_id",
         metrics=[
-            summaries.Mean(column="pass@1", name="accuracy", compared=True),
+            summary.Mean(column="pass@1", name="accuracy", compared=True),
             *(
-                summaries.Mean(column=f"pass@{k}", compared=True)
+                summary.Mean(column=f"pass@{k}", compared=True)
                 for k in problem_results.PASS_AT_KS
                 if k != 1
             ),
-            summaries.Mean("output_tokens"),
-            summaries.Mean("output_chars"),
+            summary.Mean("output_tokens"),
+            summary.Mean("output_chars"),
             *(
-                summaries.Mean(f"share_outcome_{outcome}")
+                summary.Mean(f"share_outcome_{outcome}")
                 for outcome in outcomes.OUTCOMES
             ),
         ],
         bootstrap=bootstrap,
     )
     # With one generation per problem, pass@1 is the problem's pass or fail verdict
-    greedy = summaries.summarize(
+    greedy = summary.summarize(
         problems[problems["run_name"] == "greedy"],
         unit_column="question_id",
-        metrics=[summaries.Flips("pass@1")],
+        metrics=[summary.Flips("pass@1")],
         bootstrap=bootstrap,
     )
     return sampled.merge(
         greedy,
-        on=list(model_variants.ModelVariant.IDENTITY_COLUMNS),
+        on=list(model_variants.VariantIdentity.COLUMNS),
         how="outer",
         validate="one_to_one",
     )

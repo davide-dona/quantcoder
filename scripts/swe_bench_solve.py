@@ -35,7 +35,7 @@ config_store.ConfigStore.instance().store(
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: SweBenchSolveConfig = omegaconf.OmegaConf.to_object(composed_config)
     # Build the model variant from the config
-    model_variant = model_variants.ModelVariant.of(
+    model_variant = model_variants.ModelVariant(
         base_model=config.model, quantization=config.quantization
     )
     # Skip the variant if its batch already finished
@@ -73,8 +73,6 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         )
         if num_finished < num_tasks:
             raise RuntimeError(f"{num_finished} of {num_tasks} tasks finished")
-
-    print(f"Run directory: {run.dir}")
 
 
 if __name__ == "__main__":

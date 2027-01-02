@@ -5,7 +5,7 @@ import omegaconf
 from hydra.core import config_store
 
 from quantcoder import runs
-from quantcoder.benchmarks import summaries
+from quantcoder.benchmarks import summary
 from quantcoder.benchmarks.fidelity import metrics as fidelity_metrics
 from quantcoder.benchmarks.livecodebench import problem_results
 from quantcoder.benchmarks.livecodebench import summary as livecodebench_summary
@@ -19,10 +19,10 @@ from quantcoder.serving import memory_metrics
 
 @dataclasses.dataclass
 class ReportConfig:
-    bootstrap: summaries.Bootstrap
+    bootstrap: summary.Bootstrap
     equivalence_margin: float
     loop_min_repeated_tool_calls: int
-    rq2_pairs: list[summaries.VariantPair]
+    rq2_pairs: list[summary.VariantPair]
     rq3_base_model: str
 
 

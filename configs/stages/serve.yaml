@@ -7,6 +7,8 @@ defaults:
   - /endpoint
   - _self_
 
+# Whether to load the checkpoint of the local quantize run instead of the published one.
+local_weights: false
 vllm:
   # The most tokens one request holds, prompt and output together.
   max_model_len: 131072
