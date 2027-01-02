@@ -33,7 +33,7 @@ def solve_tasks(
     endpoint: vllm_server.Endpoint,
     served_model_name: str,
     num_workers: int,
-    work_dir: pathlib.Path,
+    output_dir: pathlib.Path,
 ) -> int:
     """Run mini-swe-agent on every SWE-bench task with one served variant.
 
@@ -45,12 +45,12 @@ def solve_tasks(
         endpoint: The server as the machine running the agent reaches it.
         served_model_name: The model name the vLLM server serves, which is the variant's name.
         num_workers: The number of tasks solved at once.
-        work_dir: The run's directory, which receives the agent's config and the batch's output.
+        output_dir: The output directory, which receives the agent's config and the batch's output.
 
     Returns:
         int: The number of tasks that finished.
     """
-    overrides_path = work_dir / "minisweagent.yaml"
+    overrides_path = output_dir / "minisweagent.yaml"
     overrides_path.write_text(
         yaml.safe_dump(
             _agent_overrides(
@@ -76,37 +76,37 @@ def solve_tasks(
             "--config",
             str(overrides_path),
             "--output",
-            str(batch_dir(work_dir)),
+            str(batch_dir(output_dir)),
             "--workers",
             str(num_workers),
         ],
         check=True,
     )
-    return trajectories.count_finished(batch_dir(work_dir))
+    return trajectories.count_finished(batch_dir(output_dir))
 
 
-def batch_dir(run_dir: pathlib.Path) -> pathlib.Path:
-    """Return the batch's output directory inside a mini-swe-agent run.
+def batch_dir(output_dir: pathlib.Path) -> pathlib.Path:
+    """Return where a solve output keeps the files of mini-swe-agent's batch.
 
     Args:
-        run_dir: The directory of a mini-swe-agent run, finished or not.
+        output_dir: The directory of the solve output, finished or not.
 
     Returns:
         Path: The directory, with one subdirectory per task and the predictions.
     """
-    return run_dir / "batch"
+    return output_dir / "batch"
 
 
-def predictions_path(run_dir: pathlib.Path) -> pathlib.Path:
-    """Return the patches a mini-swe-agent run submitted, which the SWE-bench harness grades.
+def predictions_path(output_dir: pathlib.Path) -> pathlib.Path:
+    """Return the patches mini-swe-agent submitted, which the SWE-bench harness grades.
 
     Args:
-        run_dir: The directory of a finished mini-swe-agent run.
+        output_dir: The directory of the finished solve output.
 
     Returns:
         Path: The absolute path of the batch's `preds.json`.
     """
-    return (batch_dir(run_dir) / "preds.json").resolve()
+    return (batch_dir(output_dir) / "preds.json").resolve()
 
 
 def _agent_overrides(

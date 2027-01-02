@@ -18,7 +18,7 @@ class GenerationSetup:
     """One way of drawing generations from a variant for the problems.
 
     Attributes:
-        name: The setup's name, which tells apart the runs of one variant.
+        name: The setup's name, which tells apart the outputs of one variant.
         num_generations: The number of generations per problem.
         decoding: The decoding settings of every request.
     """
@@ -29,7 +29,7 @@ class GenerationSetup:
 
 
 class Generations(tables.Table):
-    """Every generation of one run, one row per problem and generation, before it is graded."""
+    """Every generation of one variant and setup, one row per problem and generation, before it is graded."""
 
     FILE_NAME = "generations.jsonl"
     COLUMNS = {

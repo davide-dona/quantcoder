@@ -5,7 +5,7 @@ import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import runs, variants
+from quantcoder import outputs, variants
 from quantcoder.benchmarks.swe_bench import agent
 from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
 from quantcoder.serving import decoding as vllm_decoding
@@ -14,11 +14,11 @@ from quantcoder.serving import server as vllm_server
 
 @dataclasses.dataclass
 class SweBenchSolveConfig(variants.VariantConfig):
-    endpoint: vllm_server.Endpoint = runs.execution_field()
+    endpoint: vllm_server.Endpoint
     swe_bench_tasks: swe_bench_tasks.TaskSet
     agent: agent.AgentSettings
     decoding: vllm_decoding.Decoding
-    num_workers: int = runs.execution_field()
+    num_workers: int
 
 
 config_store.ConfigStore.instance().store(
@@ -33,14 +33,16 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     config: SweBenchSolveConfig = omegaconf.OmegaConf.to_object(composed_config)
     variant = config.variant
     # Skip the variant if its batch already finished
-    run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=variant)
-    if run.is_finished(config):
-        print(f"Already complete, skipping: {run.dir}")
+    writer = outputs.OutputWriter(stage=outputs.Stage.SWE_BENCH_SOLVE, config=config)
+    if writer.is_already_saved():
+        print(
+            f"Already saved, skipping: {writer.dir} (move it away to run the stage again)"
+        )
         return
 
     # Download the tasks at their pinned commit
     tasks_dir = config.swe_bench_tasks.download()
-    with run.open(config) as work_dir:
+    with writer.draft() as draft_dir:
         print(
             f"Running mini-swe-agent with {variant.name} on {config.swe_bench_tasks.hf_id}"
         )
@@ -53,7 +55,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             endpoint=config.endpoint,
             served_model_name=variant.name,
             num_workers=config.num_workers,
-            work_dir=work_dir,
+            output_dir=draft_dir,
         )
         # Fail the run unless every task of the dataset finished
         num_tasks = len(

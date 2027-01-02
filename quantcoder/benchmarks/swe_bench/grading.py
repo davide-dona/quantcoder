@@ -23,7 +23,7 @@ def grade_patches(
     num_workers: int,
     test_timeout_s: int,
     run_id: str,
-    work_dir: pathlib.Path,
+    output_dir: pathlib.Path,
 ) -> pd.DataFrame:
     """Run the SWE-bench harness on an agent's patches and read the grade of every task.
 
@@ -34,7 +34,7 @@ def grade_patches(
         num_workers: The number of tasks graded at once.
         test_timeout_s: The time limit of each task's tests, in seconds.
         run_id: The name of the grading run, which names its report.
-        work_dir: The run's directory, under which the harness writes its logs and report.
+        output_dir: The output directory, under which the harness writes its logs and report.
 
     Returns:
         pd.DataFrame: One row per task of the dataset, with its `instance_id`, its `outcome`,
@@ -59,9 +59,9 @@ def grade_patches(
             run_id,
         ],
         check=True,
-        cwd=work_dir,
+        cwd=output_dir,
     )
-    return _read_patch_grades(next(work_dir.glob(f"*.{run_id}.json")))
+    return _read_patch_grades(next(output_dir.glob(f"*.{run_id}.json")))
 
 
 def _read_patch_grades(path: pathlib.Path) -> pd.DataFrame:

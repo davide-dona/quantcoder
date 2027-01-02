@@ -8,7 +8,7 @@ from quantcoder.benchmarks.livecodebench import generation, outcomes
 
 
 class GenerationGrades(tables.Table):
-    """The grade of every generation of one run, one row per problem and generation."""
+    """The grade of every generation of one variant and setup, one row per problem and generation."""
 
     FILE_NAME = "generation_grades.jsonl"
     COLUMNS = {

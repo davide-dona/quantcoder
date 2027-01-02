@@ -2,11 +2,11 @@ import dataclasses
 
 import pandas as pd
 
-from quantcoder import runs, tables, variants
+from quantcoder import outputs, tables, variants
 from quantcoder.benchmarks.fidelity import metrics as fidelity_metrics
 from quantcoder.benchmarks.livecodebench import problem_results
 from quantcoder.benchmarks.swe_bench import task_results
-from quantcoder.serving import memory_metrics
+from quantcoder.serving import memory
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -17,8 +17,8 @@ class VariantResults:
         variant: The variant evaluated.
         memory_gib: The GPU memory it needs to serve one request at its full context, in GiB.
         fidelity: Its row of `FidelityMetrics`, or None for the BF16 baseline.
-        sampled_problems: The `ProblemResults` of the sampled run, indexed by question.
-        greedy_problems: The `ProblemResults` of the greedy run, indexed by question.
+        sampled_problems: The `ProblemResults` of the sampled setup, indexed by question.
+        greedy_problems: The `ProblemResults` of the greedy setup, indexed by question.
         tasks: The `TaskResults`, indexed by instance.
     """
 
@@ -40,52 +40,56 @@ def load_results() -> dict[str, VariantResults]:
         ValueError: If a variant that has some results lacks others, or a base model lacks its
             BF16 baseline or any quantized variant.
     """
-    memory_runs = _find_runs(stage=runs.Stage.SERVE, table=memory_metrics.MemoryMetrics)
-    fidelity_runs = _find_runs(
-        stage=runs.Stage.FIDELITY_COMPARE, table=fidelity_metrics.FidelityMetrics
+    memory_outputs = _find_outputs(
+        stage=outputs.Stage.SERVE, table=memory.MemoryMetrics
     )
-    sampled_runs = _find_runs(
-        stage=runs.Stage.LIVECODEBENCH_GRADE,
+    fidelity_outputs = _find_outputs(
+        stage=outputs.Stage.FIDELITY_COMPARE, table=fidelity_metrics.FidelityMetrics
+    )
+    sampled_outputs = _find_outputs(
+        stage=outputs.Stage.LIVECODEBENCH_GRADE,
         table=problem_results.ProblemResults,
-        run_name="sampled",
+        output_name="sampled",
     )
-    greedy_runs = _find_runs(
-        stage=runs.Stage.LIVECODEBENCH_GRADE,
+    greedy_outputs = _find_outputs(
+        stage=outputs.Stage.LIVECODEBENCH_GRADE,
         table=problem_results.ProblemResults,
-        run_name="greedy",
+        output_name="greedy",
     )
-    task_runs = _find_runs(
-        stage=runs.Stage.SWE_BENCH_GRADE, table=task_results.TaskResults
+    task_outputs = _find_outputs(
+        stage=outputs.Stage.SWE_BENCH_GRADE, table=task_results.TaskResults
     )
-    runs_by_result = {
-        "memory metrics": memory_runs,
-        "fidelity metrics": fidelity_runs,
-        "sampled LiveCodeBench results": sampled_runs,
-        "greedy LiveCodeBench results": greedy_runs,
-        "SWE-bench results": task_runs,
+    outputs_by_result = {
+        "memory metrics": memory_outputs,
+        "fidelity metrics": fidelity_outputs,
+        "sampled LiveCodeBench results": sampled_outputs,
+        "greedy LiveCodeBench results": greedy_outputs,
+        "SWE-bench results": task_outputs,
     }
     evaluated_variants = {
-        name: run.variant
-        for found_runs in runs_by_result.values()
-        for name, run in found_runs.items()
+        name: output.variant
+        for found_outputs in outputs_by_result.values()
+        for name, output in found_outputs.items()
     }
-    _check_complete(evaluated_variants, runs_by_result=runs_by_result)
+    _check_complete(evaluated_variants, outputs_by_result=outputs_by_result)
     return {
         name: VariantResults(
             variant=variant,
-            memory_gib=_load_row(memory_runs[name], table=memory_metrics.MemoryMetrics)[
+            memory_gib=_load_row(memory_outputs[name], table=memory.MemoryMetrics)[
                 "full_context_request_gib"
             ],
             fidelity=None
             if variant.is_baseline
-            else _load_row(fidelity_runs[name], table=fidelity_metrics.FidelityMetrics),
+            else _load_row(
+                fidelity_outputs[name], table=fidelity_metrics.FidelityMetrics
+            ),
             sampled_problems=problem_results.ProblemResults.load(
-                sampled_runs[name].dir
+                sampled_outputs[name].dir
             ).frame.set_index("question_id"),
             greedy_problems=problem_results.ProblemResults.load(
-                greedy_runs[name].dir
+                greedy_outputs[name].dir
             ).frame.set_index("question_id"),
-            tasks=task_results.TaskResults.load(task_runs[name].dir).frame.set_index(
+            tasks=task_results.TaskResults.load(task_outputs[name].dir).frame.set_index(
                 "instance_id"
             ),
         )
@@ -93,35 +97,35 @@ def load_results() -> dict[str, VariantResults]:
     }
 
 
-def _find_runs(
-    *, stage: runs.Stage, table: type[tables.Table], run_name: str | None = None
-) -> dict[str, runs.StageRun]:
-    """Return the run of each variant that saved a table, keyed by the variant's name.
+def _find_outputs(
+    *, stage: outputs.Stage, table: type[tables.Table], output_name: str | None = None
+) -> dict[str, outputs.SavedOutput]:
+    """Return the output of each variant that holds a table, keyed by the variant's name.
 
-    A variant served more than once has one run per server. They measure the same memory, so
+    A variant served more than once has one output per server. They measure the same memory, so
     the first is returned.
     """
-    found_runs: dict[str, runs.StageRun] = {}
-    for run in runs.StageRun.find(
-        stage=stage, containing=table.FILE_NAME, run_name=run_name
+    found_outputs: dict[str, outputs.SavedOutput] = {}
+    for output in outputs.SavedOutput.find(
+        stage=stage, containing=table.FILE_NAME, output_name=output_name
     ):
-        found_runs.setdefault(run.variant.name, run)
-    return found_runs
+        found_outputs.setdefault(output.variant.name, output)
+    return found_outputs
 
 
 def _check_complete(
     evaluated_variants: dict[str, variants.ModelVariant],
     *,
-    runs_by_result: dict[str, dict[str, runs.StageRun]],
+    outputs_by_result: dict[str, dict[str, outputs.SavedOutput]],
 ) -> None:
     """Raise an error that lists every missing result."""
     if not evaluated_variants:
-        raise ValueError(f"No results in {runs.OUTPUT_ROOT}")
+        raise ValueError(f"No results in {outputs.OUTPUT_ROOT}")
     gaps = [
         f"{name} has no {result}"
         for name, variant in sorted(evaluated_variants.items())
-        for result, found_runs in runs_by_result.items()
-        if name not in found_runs
+        for result, found_outputs in outputs_by_result.items()
+        if name not in found_outputs
         # The baseline is what fidelity is measured against
         and not (variant.is_baseline and result == "fidelity metrics")
     ]
@@ -141,6 +145,6 @@ def _check_complete(
         raise ValueError("\n  ".join(["The results are incomplete:", *gaps]))
 
 
-def _load_row(run: runs.StageRun, *, table: type[tables.Table]) -> pd.Series:
-    """Return the only row of a table that holds one row per run."""
-    return table.load(run.dir).frame.iloc[0]
+def _load_row(output: outputs.SavedOutput, *, table: type[tables.Table]) -> pd.Series:
+    """Return the only row of a table that holds one row per output."""
+    return table.load(output.dir).frame.iloc[0]

@@ -5,8 +5,8 @@ import omegaconf
 import transformers
 from hydra.core import config_store
 
-from quantcoder import corpus, runs, variants
-from quantcoder.benchmarks.fidelity import model_comparison, model_loading
+from quantcoder import corpus, outputs, variants
+from quantcoder.benchmarks.fidelity import comparison, loading
 from quantcoder.checkpoints import hub, local
 
 
@@ -15,9 +15,9 @@ class FidelityCompareConfig(variants.VariantConfig):
     local_weights: bool
     corpus: corpus.Corpus
     num_sequences: int
-    baseline_gpus: list[int] = runs.execution_field()
-    variant_gpus: list[int] = runs.execution_field()
-    memory_per_gpu: str = runs.execution_field()
+    baseline_gpus: list[int]
+    variant_gpus: list[int]
+    memory_per_gpu: str
 
 
 config_store.ConfigStore.instance().store(
@@ -35,11 +35,13 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         raise ValueError(
             "The BF16 baseline is what every variant is compared with: pick a quantized variant"
         )
-    run = runs.StageRun(stage=runs.Stage.FIDELITY_COMPARE, variant=variant)
+    writer = outputs.OutputWriter(stage=outputs.Stage.FIDELITY_COMPARE, config=config)
 
     # Skip the variant if it was already compared
-    if run.is_finished(config):
-        print(f"Already complete, skipping: {run.dir}")
+    if writer.is_already_saved():
+        print(
+            f"Already saved, skipping: {writer.dir} (move it away to run the stage again)"
+        )
         return
 
     # Get the baseline and variant checkpoints, and the tokenizer they share
@@ -57,15 +59,15 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         max_seq_length=config.corpus.max_seq_length,
     )
 
-    with run.open(config) as work_dir:
+    with writer.draft() as draft_dir:
         # Load the baseline and variant models, each on its own GPUs
-        baseline_model = model_loading.load_model(
+        baseline_model = loading.load_model(
             checkpoint_dir=baseline_dir,
             gpus=config.baseline_gpus,
             memory_per_gpu=config.memory_per_gpu,
             decompress=False,
         )
-        variant_model = model_loading.load_model(
+        variant_model = loading.load_model(
             checkpoint_dir=variant_dir,
             gpus=config.variant_gpus,
             memory_per_gpu=config.memory_per_gpu,
@@ -75,9 +77,9 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             f"Comparing {variant.name} with BF16 on {len(sequences)} held-out sequences"
         )
         # Compare the two models on every sequence, and save the averages
-        model_comparison.compare_models(
+        comparison.compare_models(
             baseline=baseline_model, variant=variant_model, sequences=sequences
-        ).save(work_dir)
+        ).save(draft_dir)
 
 
 if __name__ == "__main__":

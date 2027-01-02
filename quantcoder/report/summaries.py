@@ -30,7 +30,7 @@ class LiveCodeBenchSummary:
 
     Attributes:
         accuracy_difference: The paired difference of `accuracy` to BF16, or None for BF16 itself.
-        pass_at_k: The mean pass@k of the sampled run, keyed by k.
+        pass_at_k: The mean pass@k of the sampled setup, keyed by k.
         flips: The greedy verdicts that flip from BF16's, or None for BF16 itself.
         outcome_shares: The share of the sampled generations with each of `OUTCOMES`.
     """
@@ -42,7 +42,7 @@ class LiveCodeBenchSummary:
 
     @property
     def accuracy(self) -> statistics.Estimate:
-        """The mean pass@1 of the sampled run."""
+        """The mean pass@1 of the sampled setup."""
         return self.pass_at_k[1]
 
 

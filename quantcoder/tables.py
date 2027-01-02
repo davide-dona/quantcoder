@@ -6,9 +6,9 @@ import pandas as pd
 
 
 class Table:
-    """A table a run saves as JSONL, one JSON object per row, with its columns declared once.
+    """A table a stage saves as JSONL, one JSON object per row, with its columns declared once.
 
-    A subclass declares `FILE_NAME`, the file in the run's directory, and `COLUMNS`, the
+    A subclass declares `FILE_NAME`, the file in the output directory, and `COLUMNS`, the
     columns with their dtypes.
     """
 
@@ -49,26 +49,29 @@ class Table:
             return cls.from_rows([])
         return cls(pd.concat([part.frame for part in parts], ignore_index=True))
 
-    def save(self, run_dir: pathlib.Path) -> None:
-        """Write the table into a run.
+    def save(self, output_dir: pathlib.Path) -> None:
+        """Write the table into a stage output.
 
         Args:
-            run_dir: The directory the run writes its files into.
+            output_dir: The directory the stage writes its files into.
         """
         # 15 decimals, the most pandas writes, as its default of 10 would round the results
         self.frame.to_json(
-            run_dir / self.FILE_NAME, orient="records", lines=True, double_precision=15
+            output_dir / self.FILE_NAME,
+            orient="records",
+            lines=True,
+            double_precision=15,
         )
 
     @classmethod
-    def load(cls, run_dir: pathlib.Path) -> Self:
-        """Read the table of a run.
+    def load(cls, output_dir: pathlib.Path) -> Self:
+        """Read the table of a stage output.
 
         Args:
-            run_dir: The directory of the run.
+            output_dir: The directory of the stage output.
 
         Returns:
             Self: The table.
         """
-        lines = (run_dir / cls.FILE_NAME).read_text().split("\n")
+        lines = (output_dir / cls.FILE_NAME).read_text().split("\n")
         return cls.from_rows([json.loads(line) for line in lines if line])

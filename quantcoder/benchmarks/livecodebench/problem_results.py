@@ -14,7 +14,7 @@ PASS_AT_KS = (1, 5, 10)
 
 
 class ProblemResults(tables.Table):
-    """One row per LiveCodeBench problem of one run."""
+    """One row per LiveCodeBench problem of one variant and setup."""
 
     FILE_NAME = "problem_results.jsonl"
     COLUMNS = {
@@ -37,7 +37,7 @@ class ProblemResults(tables.Table):
         """Measure every problem from its generations and their grades.
 
         Args:
-            generations: The generations of one run.
+            generations: The generations of one variant and setup.
             grades: The grade of every generation.
 
         Returns:

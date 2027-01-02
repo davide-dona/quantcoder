@@ -5,7 +5,7 @@ import omegaconf
 import openai
 from hydra.core import config_store
 
-from quantcoder import runs, variants
+from quantcoder import outputs, variants
 from quantcoder.benchmarks.livecodebench import generation
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
 from quantcoder.serving import server as vllm_server
@@ -13,13 +13,13 @@ from quantcoder.serving import server as vllm_server
 
 @dataclasses.dataclass
 class LiveCodeBenchGenerateConfig(variants.VariantConfig):
-    endpoint: vllm_server.Endpoint = runs.execution_field()
+    endpoint: vllm_server.Endpoint
     livecodebench_generation: generation.GenerationSetup
     livecodebench_problems: livecodebench_problems.ProblemSet
     max_output_tokens: int
     seed: int
-    num_workers: int = runs.execution_field()
-    request_timeout_s: float = runs.execution_field()
+    num_workers: int
+    request_timeout_s: float
 
 
 config_store.ConfigStore.instance().store(
@@ -36,14 +36,16 @@ def main(composed_config: omegaconf.DictConfig) -> None:
     config: LiveCodeBenchGenerateConfig = omegaconf.OmegaConf.to_object(composed_config)
     variant = config.variant
     generation_setup = config.livecodebench_generation
-    # Skip the run if this variant already has one of this kind
-    run = runs.StageRun(
-        stage=runs.Stage.LIVECODEBENCH_GENERATE,
-        variant=variant,
-        run_name=generation_setup.name,
+    # Skip the variant if its generations of this setup are already saved
+    writer = outputs.OutputWriter(
+        stage=outputs.Stage.LIVECODEBENCH_GENERATE,
+        config=config,
+        output_name=generation_setup.name,
     )
-    if run.is_finished(config):
-        print(f"Already complete, skipping: {run.dir}")
+    if writer.is_already_saved():
+        print(
+            f"Already saved, skipping: {writer.dir} (move it away to run the stage again)"
+        )
         return
 
     # Load the problems of the date window, and a client of the variant's server
@@ -55,7 +57,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         max_retries=5,
     )
 
-    with run.open(config) as work_dir:
+    with writer.draft() as draft_dir:
         print(
             f"{variant.name}: {len(problems)} problems x {generation_setup.num_generations} "
             f"generations ({generation_setup.name})"
@@ -71,7 +73,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             seed=config.seed,
             num_workers=config.num_workers,
         )
-        generations.save(work_dir)
+        generations.save(draft_dir)
 
 
 if __name__ == "__main__":

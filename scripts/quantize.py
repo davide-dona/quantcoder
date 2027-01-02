@@ -7,7 +7,7 @@ import torch
 import transformers
 from hydra.core import config_store
 
-from quantcoder import corpus, quantization, runs, variants
+from quantcoder import corpus, outputs, quantization, variants
 from quantcoder.checkpoints import hub, local
 
 
@@ -30,9 +30,11 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             "The BF16 baseline is served from the official checkpoint and is not quantized"
         )
     # Skip the variant if its checkpoint already exists
-    run = runs.StageRun(stage=runs.Stage.QUANTIZE, variant=variant)
-    if run.is_finished(config):
-        print(f"Already complete, skipping: {run.dir}")
+    writer = outputs.OutputWriter(stage=outputs.Stage.QUANTIZE, config=config)
+    if writer.is_already_saved():
+        print(
+            f"Already saved, skipping: {writer.dir} (move it away to run the stage again)"
+        )
         return
 
     # Seed every random draw, so each method calibrates on the same samples
@@ -53,7 +55,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         max_seq_length=config.corpus.max_seq_length,
     )
 
-    with run.open(config) as work_dir:
+    with writer.draft() as draft_dir:
         print(
             f"Quantizing {variant.name} on {len(calibration_sequences)} calibration samples"
         )
@@ -64,7 +66,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             recipe=hydra.utils.instantiate(config.quantization.recipe, _convert_="all"),
             calibration_sequences=calibration_sequences,
             max_seq_length=config.corpus.max_seq_length,
-            checkpoint_dir=local.run_checkpoint_dir(work_dir),
+            checkpoint_dir=local.output_checkpoint_dir(draft_dir),
         )
 
 

@@ -1,16 +1,16 @@
 import pathlib
 
-from quantcoder import runs, variants
+from quantcoder import outputs, variants
 
 
-def quantize_run(variant: variants.ModelVariant) -> runs.StageRun:
-    """Return the finished run that quantized a variant on this machine.
+def quantize_output(variant: variants.ModelVariant) -> outputs.SavedOutput:
+    """Return the saved output of quantizing a variant on this machine.
 
     Args:
         variant: The quantized variant.
 
     Returns:
-        StageRun: The quantize run, whose directory exists.
+        SavedOutput: The quantize output.
 
     Raises:
         ValueError: If the variant is the BF16 baseline, which is never quantized.
@@ -20,12 +20,7 @@ def quantize_run(variant: variants.ModelVariant) -> runs.StageRun:
         raise ValueError(
             "The BF16 baseline is not quantized, so it has no local checkpoint"
         )
-    run = runs.StageRun(stage=runs.Stage.QUANTIZE, variant=variant)
-    if not run.dir.exists():
-        raise FileNotFoundError(
-            f"{run.dir} does not exist: run scripts/quantize.py for {variant.name} first"
-        )
-    return run
+    return outputs.SavedOutput(stage=outputs.Stage.QUANTIZE, variant=variant)
 
 
 def variant_checkpoint_dir(variant: variants.ModelVariant) -> pathlib.Path:
@@ -41,16 +36,16 @@ def variant_checkpoint_dir(variant: variants.ModelVariant) -> pathlib.Path:
         ValueError: If the variant is the BF16 baseline, which is never quantized.
         FileNotFoundError: If the variant was not quantized here.
     """
-    return run_checkpoint_dir(quantize_run(variant).dir)
+    return output_checkpoint_dir(quantize_output(variant).dir)
 
 
-def run_checkpoint_dir(run_dir: pathlib.Path) -> pathlib.Path:
-    """Return where a quantize run keeps its checkpoint.
+def output_checkpoint_dir(output_dir: pathlib.Path) -> pathlib.Path:
+    """Return where a quantize output keeps its checkpoint.
 
     Args:
-        run_dir: The directory of the quantize run.
+        output_dir: The directory of the quantize output.
 
     Returns:
         Path: The checkpoint's directory.
     """
-    return run_dir / "checkpoint"
+    return output_dir / "checkpoint"

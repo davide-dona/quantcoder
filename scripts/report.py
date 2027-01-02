@@ -4,7 +4,7 @@ import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import runs
+from quantcoder import outputs
 from quantcoder.report import results, statistics, summaries, tables
 from quantcoder.report.figures import memory, precision
 
@@ -31,7 +31,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         loop_min_repeated_tool_calls=config.loop_min_repeated_tool_calls,
         bootstrap=config.bootstrap,
     )
-    report_dir = runs.OUTPUT_ROOT / "report"
+    report_dir = outputs.OUTPUT_ROOT / "report"
     report_dir.mkdir(parents=True, exist_ok=True)
     # RQ1: what quantization changes, against precision, for each base model
     precision.plot_scores(
