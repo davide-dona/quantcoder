@@ -35,6 +35,20 @@ class Table:
         """
         return cls(pd.DataFrame(rows, columns=list(cls.COLUMNS)))
 
+    @classmethod
+    def stack(cls, parts: list[Self]) -> Self:
+        """Stack the rows of several tables into one.
+
+        Args:
+            parts: The tables, in order. Without any, the stacked table has no rows.
+
+        Returns:
+            Self: The table.
+        """
+        if not parts:
+            return cls.from_rows([])
+        return cls(pd.concat([part.frame for part in parts], ignore_index=True))
+
     def save(self, run_dir: pathlib.Path) -> None:
         """Write the table into a run.
 

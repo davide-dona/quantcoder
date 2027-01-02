@@ -1,21 +1,18 @@
 import dataclasses
-from importlib import metadata
 
 import hydra
 import omegaconf
 import openai
 from hydra.core import config_store
 
-from quantcoder import model_variants, runs
+from quantcoder import runs, variants
 from quantcoder.benchmarks.livecodebench import generation
 from quantcoder.benchmarks.livecodebench import problems as livecodebench_problems
 from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
-class LiveCodeBenchGenerateConfig:
-    model: model_variants.BaseModel
-    quantization: model_variants.Quantization
+class LiveCodeBenchGenerateConfig(variants.VariantConfig):
     endpoint: vllm_server.Endpoint = runs.execution_field()
     livecodebench_generation: generation.GenerationSetup
     livecodebench_problems: livecodebench_problems.ProblemSet
@@ -37,15 +34,12 @@ config_store.ConfigStore.instance().store(
 )
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: LiveCodeBenchGenerateConfig = omegaconf.OmegaConf.to_object(composed_config)
-    # Build the model variant from the config
-    model_variant = model_variants.ModelVariant(
-        base_model=config.model, quantization=config.quantization
-    )
+    variant = config.variant
     generation_setup = config.livecodebench_generation
     # Skip the run if this variant already has one of this kind
     run = runs.StageRun(
         stage=runs.Stage.LIVECODEBENCH_GENERATE,
-        variant=model_variant,
+        variant=variant,
         run_name=generation_setup.name,
     )
     if run.is_finished(config):
@@ -61,19 +55,16 @@ def main(composed_config: omegaconf.DictConfig) -> None:
         max_retries=5,
     )
 
-    with run.open(
-        config=config,
-        environment={"livecodebench_version": metadata.version("livecodebench")},
-    ) as work_dir:
+    with run.open(config) as work_dir:
         print(
-            f"{model_variant.name}: {len(problems)} problems x {generation_setup.num_generations} "
+            f"{variant.name}: {len(problems)} problems x {generation_setup.num_generations} "
             f"generations ({generation_setup.name})"
         )
         # Ask the server for the generations for every problem, and save them ungraded
         generations = generation.generate_code(
             problems=problems,
             client=client,
-            served_model_name=model_variant.name,
+            served_model_name=variant.name,
             decoding=generation_setup.decoding,
             max_output_tokens=config.max_output_tokens,
             num_generations=generation_setup.num_generations,

@@ -26,7 +26,7 @@ tags:
 ## Usage
 
 ```bash
-vllm serve {variants_repo} --revision {variant.name}
+vllm serve {quantized_models_repo} --revision {variant.name}
 ```
 
 ## License

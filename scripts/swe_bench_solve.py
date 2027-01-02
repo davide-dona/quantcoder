@@ -1,12 +1,11 @@
 import dataclasses
-from importlib import metadata
 
 import datasets
 import hydra
 import omegaconf
 from hydra.core import config_store
 
-from quantcoder import model_variants, runs
+from quantcoder import runs, variants
 from quantcoder.benchmarks.swe_bench import agent
 from quantcoder.benchmarks.swe_bench import tasks as swe_bench_tasks
 from quantcoder.serving import decoding as vllm_decoding
@@ -14,9 +13,7 @@ from quantcoder.serving import server as vllm_server
 
 
 @dataclasses.dataclass
-class SweBenchSolveConfig:
-    model: model_variants.BaseModel
-    quantization: model_variants.Quantization
+class SweBenchSolveConfig(variants.VariantConfig):
     endpoint: vllm_server.Endpoint = runs.execution_field()
     swe_bench_tasks: swe_bench_tasks.TaskSet
     agent: agent.AgentSettings
@@ -34,24 +31,18 @@ config_store.ConfigStore.instance().store(
 )
 def main(composed_config: omegaconf.DictConfig) -> None:
     config: SweBenchSolveConfig = omegaconf.OmegaConf.to_object(composed_config)
-    # Build the model variant from the config
-    model_variant = model_variants.ModelVariant(
-        base_model=config.model, quantization=config.quantization
-    )
+    variant = config.variant
     # Skip the variant if its batch already finished
-    run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=model_variant)
+    run = runs.StageRun(stage=runs.Stage.SWE_BENCH_SOLVE, variant=variant)
     if run.is_finished(config):
         print(f"Already complete, skipping: {run.dir}")
         return
 
     # Download the tasks at their pinned commit
     tasks_dir = config.swe_bench_tasks.download()
-    with run.open(
-        config=config,
-        environment={"mini_swe_agent_version": metadata.version("mini-swe-agent")},
-    ) as work_dir:
+    with run.open(config) as work_dir:
         print(
-            f"Running mini-swe-agent with {model_variant.name} on {config.swe_bench_tasks.hf_id}"
+            f"Running mini-swe-agent with {variant.name} on {config.swe_bench_tasks.hf_id}"
         )
         # Run mini-swe-agent on every task against the variant's server
         num_finished = agent.solve_tasks(
@@ -60,7 +51,7 @@ def main(composed_config: omegaconf.DictConfig) -> None:
             tasks_dir=tasks_dir,
             split=config.swe_bench_tasks.split,
             endpoint=config.endpoint,
-            served_model_name=model_variant.name,
+            served_model_name=variant.name,
             num_workers=config.num_workers,
             work_dir=work_dir,
         )

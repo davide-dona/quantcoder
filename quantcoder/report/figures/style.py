@@ -5,10 +5,9 @@ from collections.abc import Iterator
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 from matplotlib import colors, ticker
 
-from quantcoder.report import names
+from quantcoder.report import names, statistics
 
 # One color per base model, matplotlib's default colors in the order of the base models.
 MODEL_COLORS = {
@@ -200,28 +199,29 @@ def style_axis(axis: plt.Axes) -> None:
 def draw_interval(
     axis: plt.Axes,
     *,
-    x: float | pd.Series,
-    value: pd.Series,
-    low: pd.Series,
-    high: pd.Series,
+    x: float,
+    estimate: statistics.Estimate,
+    factor: float,
     color: str,
     zorder: float,
 ) -> None:
-    """Draw confidence intervals as thin capless bars in their points' color.
+    """Draw the interval of an estimate as a thin capless bar.
 
     Args:
         axis: The panel drawn on.
-        x: Where each point sits on the x axis.
-        value: Each point's value, as displayed.
-        low: Each interval's lower bound, in the units of `value`.
-        high: Each interval's upper bound, in the units of `value`.
+        x: Where the estimate sits on the x axis.
+        estimate: The estimate.
+        factor: The factor the estimate is displayed in, such as 100 for a share in percent.
         color: The color of the base model drawn.
-        zorder: The drawing order, under the points' markers.
+        zorder: The drawing order, under the estimate's marker.
     """
     axis.errorbar(
         x,
-        value,
-        yerr=[value - low, high - value],
+        estimate.value * factor,
+        yerr=[
+            [(estimate.value - estimate.low) * factor],
+            [(estimate.high - estimate.value) * factor],
+        ],
         fmt="none",
         ecolor=color,
         zorder=zorder,

@@ -42,14 +42,13 @@ class Corpus:
         return rows.select(range(len(rows) - self.heldout_size, len(rows)))
 
     def _load_shuffled(self) -> datasets.Dataset:
-        """Load the corpus of coding problems with solutions, number its rows, and shuffle them by the split seed."""
+        """Load the corpus of coding problems with solutions, and shuffle them by the split seed."""
         rows = datasets.load_dataset(self.hf_id, revision=self.revision, split="train")
         missing = {"problem", "solution"} - set(rows.column_names)
         if missing:
             raise ValueError(
                 f"{self.hf_id} has no column {sorted(missing)}, found {rows.column_names}"
             )
-        rows = rows.add_column("corpus_index", list(range(len(rows))))
         return rows.select(
             np.random.default_rng(self.split_seed).permutation(len(rows))
         )
@@ -90,16 +89,15 @@ def encode_rows(
     """
     # Qwen's template writes an empty `<think>\n\n</think>` block before the answer of the last
     # turn, so each text has the form the model sees when served with thinking off.
-    texts = [
-        tokenizer.apply_chat_template(
+    return tokenizer.apply_chat_template(
+        [
             [
                 {"role": "user", "content": row["problem"]},
                 {"role": "assistant", "content": row["solution"]},
-            ],
-            tokenize=False,
-        )
-        for row in rows
-    ]
-    return tokenizer(
-        texts, add_special_tokens=False, truncation=True, max_length=max_seq_length
+            ]
+            for row in rows
+        ],
+        tokenize=True,
+        truncation=True,
+        max_length=max_seq_length,
     )["input_ids"]

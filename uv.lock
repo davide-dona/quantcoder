@@ -3691,7 +3691,6 @@ dependencies = [
     { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-quantcoder-livecodebench' or extra == 'group-10-quantcoder-serve' or (extra == 'group-10-quantcoder-quantize' and extra == 'group-10-quantcoder-swe')" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'group-10-quantcoder-quantize' or extra == 'group-10-quantcoder-swe' or (extra != 'group-10-quantcoder-livecodebench' and extra != 'group-10-quantcoder-serve') or (extra == 'group-10-quantcoder-livecodebench' and extra == 'group-10-quantcoder-serve')" },
     { name = "pandas" },
-    { name = "pyarrow" },
     { name = "scipy" },
 ]
 
@@ -3726,7 +3725,6 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.9" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "pandas", specifier = ">=2.2" },
-    { name = "pyarrow", specifier = ">=18.0" },
     { name = "scipy", specifier = ">=1.14" },
 ]
 

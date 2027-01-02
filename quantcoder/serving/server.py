@@ -62,7 +62,7 @@ class VllmServer:
     def start(
         cls,
         *,
-        weights_dir: pathlib.Path,
+        checkpoint_dir: pathlib.Path,
         served_model_name: str,
         vllm: VllmSettings,
         endpoint: Endpoint,
@@ -72,7 +72,7 @@ class VllmServer:
         """Start a server that logs every chat completion.
 
         Args:
-            weights_dir: The directory the model weights are in.
+            checkpoint_dir: The directory of the checkpoint served.
             served_model_name: The model name clients send.
             vllm: The server settings.
             endpoint: Where the server listens.
@@ -85,7 +85,7 @@ class VllmServer:
         command = [
             "vllm",
             "serve",
-            str(weights_dir),
+            str(checkpoint_dir),
             "--served-model-name",
             served_model_name,
             "--host",

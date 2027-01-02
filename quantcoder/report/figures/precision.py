@@ -1,12 +1,12 @@
 import dataclasses
 import pathlib
+from collections.abc import Callable
 
 import matplotlib.pyplot as plt
-import pandas as pd
 from matplotlib import patches
 
-from quantcoder import model_variants
-from quantcoder.report import names
+from quantcoder import variants
+from quantcoder.report import names, statistics, summaries
 from quantcoder.report.figures import style
 
 # The opacity of the band of the equivalence margin, light enough to sit behind the intervals.
@@ -18,19 +18,16 @@ class _Metric:
     """One row of panels of a figure against precision.
 
     Attributes:
-        frame: One row per variant, with the identity columns and `column`.
-        column: The column of `frame` drawn.
+        value: Gives a quantized variant's value. An estimate is drawn with its interval.
         label: The label of the row's y axis.
         factor: The factor the value is displayed in, such as 100 for a share in percent.
         log_scale: Whether the y axis is logarithmic.
         equivalence_margin: For a difference to BF16, the half-width of the band around zero
-            that counts as equivalent, in the units of `column`. The panels then also draw the
-            zero line and the interval in `<column>_low` and `<column>_high`. None for a
-            metric that is not a difference.
+            that counts as equivalent, in the units of the value. The panels then also draw the
+            zero line. None for a metric that is not a difference.
     """
 
-    frame: pd.DataFrame
-    column: str
+    value: Callable[[summaries.VariantSummary], float | statistics.Estimate]
     label: str
     factor: float
     log_scale: bool = False
@@ -38,9 +35,8 @@ class _Metric:
 
 
 def plot_scores(
+    variant_summaries: list[summaries.VariantSummary],
     *,
-    livecodebench: pd.DataFrame,
-    swe_bench: pd.DataFrame,
     equivalence_margin: float,
     path: pathlib.Path,
 ) -> None:
@@ -51,10 +47,7 @@ def plot_scores(
     margin: a variant whose interval lies inside it is equivalent to its BF16.
 
     Args:
-        livecodebench: Every variant's LiveCodeBench metrics, with the paired difference
-            of the accuracy.
-        swe_bench: Every variant's SWE-bench metrics, with the paired difference of the
-            accuracy.
+        variant_summaries: Every variant.
         equivalence_margin: The half-width of the band around zero, a share.
         path: The `.pdf` file written.
     """
@@ -63,7 +56,7 @@ def plot_scores(
         [],
         color=style.SECONDARY_COLOR,
         linewidth=0.8,
-        label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
+        label=names.METHOD_NAMES[variants.BASELINE_METHOD],
     )
     margin_handle = patches.Patch(
         color=style.SECONDARY_COLOR,
@@ -72,17 +65,16 @@ def plot_scores(
         label=rf"Equivalence ($\pm${equivalence_margin * 100:g} pp)",
     )
     _plot_against_precision(
+        variant_summaries,
         metrics=[
             _Metric(
-                frame=livecodebench,
-                column="accuracy_difference",
+                value=lambda summary: summary.livecodebench.accuracy_difference,
                 label=names.BENCHMARK_NAMES["livecodebench"],
                 factor=100,
                 equivalence_margin=equivalence_margin,
             ),
             _Metric(
-                frame=swe_bench,
-                column="accuracy_difference",
+                value=lambda summary: summary.swe_bench.accuracy_difference,
                 label=names.BENCHMARK_NAMES["swe_bench"],
                 factor=100,
                 equivalence_margin=equivalence_margin,
@@ -98,27 +90,28 @@ def plot_scores(
     )
 
 
-def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
+def plot_fidelity(
+    variant_summaries: list[summaries.VariantSummary], *, path: pathlib.Path
+) -> None:
     """Draw the KL divergence and token flip rate to BF16 on the held-out text against precision, one panel per base model and metric.
 
     The KL divergence is drawn in thousandths of a nat, as in the fidelity table.
 
     Args:
-        fidelity: Every variant's fidelity metrics.
+        variant_summaries: Every variant.
         path: The `.pdf` file written.
     """
     _plot_against_precision(
+        variant_summaries,
         metrics=[
             _Metric(
-                frame=fidelity,
-                column="kl_divergence",
+                value=lambda summary: summary.fidelity.kl_divergence,
                 label=names.METRIC_NAMES["kl_divergence"],
                 factor=1e3,
                 log_scale=True,
             ),
             _Metric(
-                frame=fidelity,
-                column="token_flip_rate",
+                value=lambda summary: summary.fidelity.token_flip_rate,
                 label=f"{names.METRIC_NAMES['token_flip_rate']} (%)",
                 factor=100,
             ),
@@ -129,6 +122,7 @@ def plot_fidelity(fidelity: pd.DataFrame, *, path: pathlib.Path) -> None:
 
 
 def _plot_against_precision(
+    variant_summaries: list[summaries.VariantSummary],
     *,
     metrics: list[_Metric],
     legend_handles: list[plt.Artist],
@@ -141,18 +135,17 @@ def _plot_against_precision(
     width the methods sit side by side, so their intervals do not overlap.
 
     Args:
+        variant_summaries: Every variant.
         metrics: The metrics drawn, from the top row down.
         legend_handles: The entries of the legend above the panels.
         path: The `.pdf` file written.
         shared_label: The label left of every row, when the rows draw the same quantity.
     """
+    quantized = [
+        summary for summary in variant_summaries if not summary.variant.is_baseline
+    ]
     bit_widths = sorted(
-        {
-            int(bits)
-            for metric in metrics
-            for bits in metric.frame.loc[~metric.frame["is_baseline"], "bits"].dropna()
-        },
-        reverse=True,
+        {summary.variant.quantization.bits for summary in quantized}, reverse=True
     )
     with style.paper_figure(
         path=path,
@@ -171,7 +164,15 @@ def _plot_against_precision(
                 if row_index == 0:
                     axis.set_title(model_name)
                 _draw_panel(
-                    axis, metric=metric, base_model=base_model, bit_widths=bit_widths
+                    axis,
+                    variant_summaries=[
+                        summary
+                        for summary in quantized
+                        if summary.variant.base_model.name == base_model
+                    ],
+                    metric=metric,
+                    color=style.MODEL_COLORS[base_model],
+                    bit_widths=bit_widths,
                 )
         if shared_label is not None:
             figure.supylabel(shared_label)
@@ -183,14 +184,20 @@ def _plot_against_precision(
 
 
 def _draw_panel(
-    axis: plt.Axes, *, metric: _Metric, base_model: str, bit_widths: list[int]
+    axis: plt.Axes,
+    *,
+    variant_summaries: list[summaries.VariantSummary],
+    metric: _Metric,
+    color: str,
+    bit_widths: list[int],
 ) -> None:
     """Draw one metric of every quantized variant of one base model.
 
     Args:
         axis: The panel drawn on.
+        variant_summaries: The base model's quantized variants.
         metric: The metric drawn.
-        base_model: The base model whose variants are drawn.
+        color: The base model's color.
         bit_widths: The bit widths on the x axis, from left to right.
     """
     if metric.log_scale:
@@ -203,21 +210,26 @@ def _draw_panel(
     style.style_axis(axis)
     if metric.equivalence_margin is not None:
         _draw_equivalence_band(axis, margin=metric.equivalence_margin * metric.factor)
-    rows = metric.frame[metric.frame["base_model"] == base_model]
-    for method_index, method in enumerate(names.QUANTIZED_METHODS):
+    for summary in variant_summaries:
+        quantization = summary.variant.quantization
         # The methods sit side by side at each bit width, centered on its tick.
+        method_index = names.QUANTIZED_METHODS.index(quantization.method)
         offset = 0.24 * (method_index - (len(names.QUANTIZED_METHODS) - 1) / 2)
-        for position, bits in enumerate(bit_widths):
-            _draw_variant(
-                axis,
-                variant=rows[
-                    (rows["quantization_method"] == method) & (rows["bits"] == bits)
-                ],
-                metric=metric,
-                method_style=style.METHOD_STYLES[method],
-                x=position + offset,
-                color=style.MODEL_COLORS[base_model],
+        x = bit_widths.index(quantization.bits) + offset
+        value = metric.value(summary)
+        if isinstance(value, statistics.Estimate):
+            style.draw_interval(
+                axis, x=x, estimate=value, factor=metric.factor, color=color, zorder=2
             )
+            value = value.value
+        axis.scatter(
+            x,
+            value * metric.factor,
+            zorder=3,
+            **style.METHOD_STYLES[quantization.method].scatter_style(
+                color=color, size=20
+            ),
+        )
 
 
 def _draw_equivalence_band(axis: plt.Axes, *, margin: float) -> None:
@@ -236,38 +248,3 @@ def _draw_equivalence_band(axis: plt.Axes, *, margin: float) -> None:
         linewidth=0.0,
         zorder=0,
     )
-
-
-def _draw_variant(
-    axis: plt.Axes,
-    *,
-    variant: pd.DataFrame,
-    metric: _Metric,
-    method_style: style.MethodStyle,
-    x: float,
-    color: str,
-) -> None:
-    """Draw one quantized variant's value at `x`, with its interval when the metric is a difference to BF16.
-
-    Args:
-        axis: The panel drawn on.
-        variant: The variant's row, or no row when the variant has no results.
-        metric: The metric drawn.
-        method_style: How the variant's quantization method is drawn.
-        x: Where the point sits on the x axis.
-        color: The color of the variant's base model.
-    """
-    if len(variant) == 0:
-        return
-    value = variant[metric.column] * metric.factor
-    if metric.equivalence_margin is not None:
-        style.draw_interval(
-            axis,
-            x=x,
-            value=value,
-            low=variant[f"{metric.column}_low"] * metric.factor,
-            high=variant[f"{metric.column}_high"] * metric.factor,
-            color=color,
-            zorder=2,
-        )
-    axis.scatter(x, value, zorder=3, **method_style.scatter_style(color=color, size=20))

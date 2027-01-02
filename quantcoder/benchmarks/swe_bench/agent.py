@@ -82,7 +82,7 @@ def solve_tasks(
         ],
         check=True,
     )
-    return len(trajectories.measure_trajectories(batch_dir(work_dir)))
+    return trajectories.count_finished(batch_dir(work_dir))
 
 
 def batch_dir(run_dir: pathlib.Path) -> pathlib.Path:

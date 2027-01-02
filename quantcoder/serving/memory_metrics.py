@@ -23,12 +23,16 @@ class MemoryMetrics(tables.Table):
 
     @classmethod
     def of(
-        cls, *, weights_dir: pathlib.Path, loaded_weights_gib: float, max_model_len: int
+        cls,
+        *,
+        checkpoint_dir: pathlib.Path,
+        loaded_weights_gib: float,
+        max_model_len: int,
     ) -> Self:
         """Measure the memory of a served Qwen3.5 model at `max_model_len` tokens.
 
         Args:
-            weights_dir: The checkpoint the server loaded, whose `config.json` gives the model's shape.
+            checkpoint_dir: The checkpoint the server loaded, whose `config.json` gives the model's shape.
             loaded_weights_gib: The weight memory the server allocated, in GiB.
             max_model_len: The most tokens one request holds, prompt and output together.
 
@@ -37,7 +41,7 @@ class MemoryMetrics(tables.Table):
         """
         cache_gib = (
             _full_context_cache_bytes(
-                architecture=json.loads((weights_dir / "config.json").read_text())[
+                architecture=json.loads((checkpoint_dir / "config.json").read_text())[
                     "text_config"
                 ],
                 max_model_len=max_model_len,

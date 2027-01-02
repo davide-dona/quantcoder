@@ -1,25 +1,17 @@
 import contextlib
 import dataclasses
-import datetime
 import enum
-import json
 import pathlib
 import shutil
-import subprocess
-import sys
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Self
 
-import pandas as pd
 import yaml
 
-from quantcoder import model_variants, tables
+from quantcoder import variants
 
 # The directory every stage writes under, relative to where a script is started.
 OUTPUT_ROOT = pathlib.Path("outputs")
-# Where a quantize run keeps its checkpoint.
-CHECKPOINT_DIR_NAME = "checkpoint"
-_RECORD_FILE = "run.json"
 _CONFIG_FILE = "config.yaml"
 # A run directory is written under this suffix and renamed when the run finishes.
 _PARTIAL_SUFFIX = ".partial"
@@ -60,8 +52,54 @@ class StageRun:
     """
 
     stage: Stage
-    variant: model_variants.ModelVariant
+    variant: variants.ModelVariant
     run_name: str | None = None
+
+    @classmethod
+    def find(
+        cls,
+        *,
+        stage: Stage,
+        containing: str,
+        variant: variants.ModelVariant | None = None,
+        run_name: str | None = None,
+    ) -> list[Self]:
+        """Return the saved runs of a stage that hold a given file.
+
+        Args:
+            stage: The stage whose runs are searched.
+            containing: The name of the file a run must hold. A server that stopped before it
+                was ready, for example, has a run without memory metrics.
+            variant: The only variant whose runs are returned, or None for every variant.
+            run_name: The only run name whose runs are returned, or None for every run.
+
+        Returns:
+            list[Self]: The runs, sorted by directory, without those still being written.
+        """
+        found_runs = []
+        for variant_dir in sorted(
+            (OUTPUT_ROOT / stage).glob("*" if variant is None else variant.name)
+        ):
+            # A variant's directory is either its single run or holds its named runs
+            has_single_run = (variant_dir / _CONFIG_FILE).exists()
+            run_dirs = (
+                [variant_dir] if has_single_run else sorted(variant_dir.glob("*"))
+            )
+            for run_dir in run_dirs:
+                found_name = None if has_single_run else run_dir.name
+                if run_name is not None and found_name != run_name:
+                    continue
+                is_partial = run_dir.name.endswith(_PARTIAL_SUFFIX)
+                if is_partial or not (run_dir / containing).exists():
+                    continue
+                found_runs.append(
+                    cls(
+                        stage=stage,
+                        variant=_read_variant(run_dir) if variant is None else variant,
+                        run_name=found_name,
+                    )
+                )
+        return found_runs
 
     @property
     def dir(self) -> pathlib.Path:
@@ -119,16 +157,13 @@ class StageRun:
         return True
 
     @contextlib.contextmanager
-    def open(
-        self, *, config: Any, environment: dict[str, Any]
-    ) -> Iterator[pathlib.Path]:
+    def open(self, config: Any) -> Iterator[pathlib.Path]:
         """Yield a fresh working directory that becomes the run directory only if the block completes.
 
         Leftovers of a crashed attempt are discarded, and the run directory is printed at the end.
 
         Args:
             config: The stage's config dataclass, saved with the run.
-            environment: What the config does not hold, such as the weights commit or the GPU.
 
         Yields:
             Path: The working directory to write the run's files into.
@@ -137,23 +172,22 @@ class StageRun:
         if work_dir.exists():
             shutil.rmtree(work_dir)
         work_dir.mkdir(parents=True)
-        self._write_record(work_dir, config=config, environment=environment)
+        _save_config(config, run_dir=work_dir)
         yield work_dir
         work_dir.rename(self.dir)
         print(f"Run directory: {self.dir}")
 
-    def create(self, *, config: Any, environment: dict[str, Any]) -> pathlib.Path:
-        """Create the run directory and its record at once, for a run that never ends on its own, such as a server.
+    def create(self, config: Any) -> pathlib.Path:
+        """Create the run directory at once, for a run that never ends on its own, such as a server.
 
         Args:
             config: The stage's config dataclass, saved with the run.
-            environment: What the config does not hold, such as the vLLM version.
 
         Returns:
             Path: The run directory.
         """
         self.dir.mkdir(parents=True)
-        self._write_record(self.dir, config=config, environment=environment)
+        _save_config(config, run_dir=self.dir)
         return self.dir
 
     def read_config(self) -> dict[str, Any]:
@@ -162,91 +196,27 @@ class StageRun:
         Returns:
             dict[str, Any]: The config, as nested dictionaries.
         """
-        return yaml.safe_load((self.dir / _CONFIG_FILE).read_text())
-
-    def read_record(self) -> dict[str, Any]:
-        """Read the record of what produced the run.
-
-        Returns:
-            dict[str, Any]: The record, such as the run's `started_at` and `git_revision`.
-        """
-        return json.loads((self.dir / _RECORD_FILE).read_text())
-
-    def _write_record(
-        self, run_dir: pathlib.Path, *, config: Any, environment: dict[str, Any]
-    ) -> None:
-        """Save what produced the run: its config, command line, code revision and environment."""
-        (run_dir / _CONFIG_FILE).write_text(
-            yaml.safe_dump(dataclasses.asdict(config), sort_keys=False)
-        )
-        record = {
-            "stage": self.stage,
-            "run_name": self.run_name,
-            "environment": environment,
-            "command": sys.argv,
-            "started_at": datetime.datetime.now(datetime.UTC).isoformat(
-                timespec="seconds"
-            ),
-            "git_revision": _git("rev-parse", "HEAD"),
-            "git_dirty": bool(_git("status", "--porcelain")),
-        }
-        (run_dir / _RECORD_FILE).write_text(json.dumps(record, indent=2) + "\n")
+        return _read_config(self.dir)
 
 
-def collect(
-    *,
-    stage: Stage,
-    table: type[tables.Table],
-    variant: model_variants.ModelVariant | None = None,
-) -> pd.DataFrame:
-    """Stack one table from every finished run of a stage that saved it.
-
-    Args:
-        stage: The stage whose runs are read.
-        table: The table read from each run.
-        variant: The only variant whose runs are read, or None to read the runs of every variant.
-
-    Returns:
-        pd.DataFrame: The rows of every run, after the identity columns of the run's variant
-            and its `run_name`.
-    """
-    schema = {
-        **model_variants.VariantIdentity.COLUMNS,
-        "run_name": "string",
-        **table.COLUMNS,
-    }
-    stage_dir = OUTPUT_ROOT / stage
-    search_dir = stage_dir if variant is None else stage_dir / variant.name
-    frames = []
-    for record_path in sorted(search_dir.rglob(_RECORD_FILE)):
-        run_dir = record_path.parent
-        is_partial = any(
-            part.endswith(_PARTIAL_SUFFIX)
-            for part in run_dir.relative_to(stage_dir).parts
-        )
-        if is_partial or not (run_dir / table.FILE_NAME).exists():
-            continue
-        record = json.loads(record_path.read_text())
-        frames.append(
-            table.load(run_dir).frame.assign(
-                **_read_identity(run_dir).row(), run_name=record["run_name"]
-            )
-        )
-    if not frames:
-        return pd.DataFrame(columns=list(schema)).astype(schema)
-    return pd.concat(
-        [frame[list(schema)].astype(schema) for frame in frames], ignore_index=True
+def _save_config(config: Any, *, run_dir: pathlib.Path) -> None:
+    """Save the config a run is started with."""
+    (run_dir / _CONFIG_FILE).write_text(
+        yaml.safe_dump(dataclasses.asdict(config), sort_keys=False)
     )
 
 
-def _read_identity(run_dir: pathlib.Path) -> model_variants.VariantIdentity:
-    """Return the identity of the variant a run is for, from the config saved with the run."""
-    config = yaml.safe_load((run_dir / _CONFIG_FILE).read_text())
-    return model_variants.VariantIdentity(
-        base_model=config["model"]["name"],
-        quantization_method=config["quantization"]["method"],
-        bits=config["quantization"]["bits"],
-        group_size=config["quantization"]["group_size"],
+def _read_config(run_dir: pathlib.Path) -> dict[str, Any]:
+    """Read the config saved in a run directory."""
+    return yaml.safe_load((run_dir / _CONFIG_FILE).read_text())
+
+
+def _read_variant(run_dir: pathlib.Path) -> variants.ModelVariant:
+    """Read which model variant a run directory belongs to from its saved config."""
+    config = _read_config(run_dir)
+    return variants.ModelVariant(
+        base_model=variants.BaseModel(**config["model"]),
+        quantization=variants.Quantization(**config["quantization"]),
     )
 
 
@@ -259,9 +229,3 @@ def _flatten(settings: dict[str, Any], *, prefix: str = "") -> dict[str, Any]:
         else:
             flat[prefix + name] = value
     return flat
-
-
-def _git(*arguments: str) -> str | None:
-    """Return the output of a git command, or None when it fails, as outside a repository."""
-    result = subprocess.run(["git", *arguments], capture_output=True, text=True)
-    return result.stdout.strip() if result.returncode == 0 else None

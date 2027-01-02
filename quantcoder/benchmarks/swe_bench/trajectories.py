@@ -1,5 +1,6 @@
 import json
 import pathlib
+from collections.abc import Iterator
 from typing import Any
 
 import pandas as pd
@@ -31,16 +32,34 @@ def measure_trajectories(batch_dir: pathlib.Path) -> pd.DataFrame:
             the `prompt_key` that ties it to its requests in the server's log, and the number of
             tool calls executed, of malformed and repeated ones, and of model requests.
     """
-    rows = []
+    return pd.DataFrame(
+        [
+            _measure_trajectory(trajectory, instance_id=instance_id)
+            for instance_id, trajectory in _finished_trajectories(batch_dir)
+        ]
+    )
+
+
+def count_finished(batch_dir: pathlib.Path) -> int:
+    """Count the finished tasks in a mini-swe-agent batch's output directory.
+
+    Args:
+        batch_dir: The batch's output directory, with one subdirectory per task.
+
+    Returns:
+        int: The number of tasks whose trajectory has an exit status.
+    """
+    return sum(1 for _ in _finished_trajectories(batch_dir))
+
+
+def _finished_trajectories(
+    batch_dir: pathlib.Path,
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Yield the instance id and the content of each trajectory with an exit status, sorted by path."""
     for path in sorted(batch_dir.glob("*/*.traj.json")):
         trajectory = json.loads(path.read_text())
         if trajectory["info"].get("exit_status") is not None:
-            rows.append(
-                _measure_trajectory(
-                    trajectory, instance_id=path.name.removesuffix(".traj.json")
-                )
-            )
-    return pd.DataFrame(rows)
+            yield path.name.removesuffix(".traj.json"), trajectory
 
 
 def _measure_trajectory(

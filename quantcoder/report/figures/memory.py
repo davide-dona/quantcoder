@@ -1,10 +1,10 @@
 import pathlib
+from collections.abc import Callable
 
 import matplotlib.pyplot as plt
-import pandas as pd
 
-from quantcoder import model_variants
-from quantcoder.report import names
+from quantcoder import variants
+from quantcoder.report import names, statistics, summaries
 from quantcoder.report.figures import style
 
 # The BF16 baseline's marker, a star that stands out from the methods' markers.
@@ -12,11 +12,7 @@ _BASELINE_MARKER = "*"
 
 
 def plot_scores_against_memory(
-    *,
-    memory: pd.DataFrame,
-    livecodebench: pd.DataFrame,
-    swe_bench: pd.DataFrame,
-    path: pathlib.Path,
+    variant_summaries: list[summaries.VariantSummary], *, path: pathlib.Path
 ) -> None:
     """Draw the accuracy on each benchmark, with its interval, against the memory a variant needs.
 
@@ -24,29 +20,33 @@ def plot_scores_against_memory(
     line from its fewest bits to its BF16 baseline.
 
     Args:
-        memory: Every served variant's memory metrics.
-        livecodebench: Every variant's LiveCodeBench metrics, with the interval of the accuracy.
-        swe_bench: Every variant's SWE-bench metrics, with the interval of the accuracy.
+        variant_summaries: Every variant.
         path: The `.pdf` file written.
     """
-    panels = {"livecodebench": livecodebench, "swe_bench": swe_bench}
+    panels = {
+        "livecodebench": lambda summary: summary.livecodebench.accuracy,
+        "swe_bench": lambda summary: summary.swe_bench.accuracy,
+    }
     with style.paper_figure(path=path, height_in=2.1, nrows=1, ncols=len(panels)) as (
         figure,
         axes,
     ):
-        for axis, (benchmark, scores) in zip(axes, panels.items(), strict=True):
-            frame = scores.merge(
-                memory[["variant", "full_context_request_gib"]], on="variant"
-            )
+        for axis, (benchmark, accuracy) in zip(axes, panels.items(), strict=True):
             for base_model in names.MODEL_NAMES:
                 _draw_model(
                     axis,
-                    rows=frame[frame["base_model"] == base_model],
+                    variant_summaries=[
+                        summary
+                        for summary in variant_summaries
+                        if summary.variant.base_model.name == base_model
+                    ],
+                    accuracy=accuracy,
                     color=style.MODEL_COLORS[base_model],
                 )
             axis.set_title(names.BENCHMARK_NAMES[benchmark])
-            # Every panel spans every served variant, so the panels share one x range.
-            _set_memory_axis(axis, memory_gib=memory["full_context_request_gib"])
+            _set_memory_axis(
+                axis, memory_gib=[summary.memory_gib for summary in variant_summaries]
+            )
             style.style_axis(axis)
         figure.supxlabel("Memory (GiB)")
         figure.supylabel(f"{names.METRIC_NAMES['accuracy']} (%)")
@@ -58,7 +58,7 @@ def plot_scores_against_memory(
             markersize=7,
             markeredgewidth=0.0,
             linestyle="none",
-            label=names.METHOD_NAMES[model_variants.BASELINE_METHOD],
+            label=names.METHOD_NAMES[variants.BASELINE_METHOD],
         )
         # An empty entry sets the base models apart from the methods.
         spacer = plt.Line2D([], [], linestyle="none", label=" ")
@@ -71,46 +71,60 @@ def plot_scores_against_memory(
         figure.legend(handles=handles, loc="outside upper center", ncol=len(handles))
 
 
-def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, color: str) -> None:
+def _draw_model(
+    axis: plt.Axes,
+    *,
+    variant_summaries: list[summaries.VariantSummary],
+    accuracy: Callable[[summaries.VariantSummary], statistics.Estimate],
+    color: str,
+) -> None:
     """Draw one base model: the intervals, a line per quantization method that ends at the baseline, then the baseline on top.
 
     Args:
         axis: The panel drawn on.
-        rows: The base model's variants.
+        variant_summaries: The base model's variants.
+        accuracy: Gives a variant's accuracy on the panel's benchmark.
         color: The base model's color.
     """
-    baseline = rows[rows["is_baseline"]]
-    style.draw_interval(
-        axis,
-        x=rows["full_context_request_gib"],
-        value=rows["accuracy"] * 100,
-        low=rows["accuracy_low"] * 100,
-        high=rows["accuracy_high"] * 100,
-        color=color,
-        zorder=1,
-    )
-    for method in names.QUANTIZED_METHODS:
-        variants = rows[rows["quantization_method"] == method].sort_values(
-            "full_context_request_gib"
+    for summary in variant_summaries:
+        style.draw_interval(
+            axis,
+            x=summary.memory_gib,
+            estimate=accuracy(summary),
+            factor=100,
+            color=color,
+            zorder=1,
         )
-        line = pd.concat([variants, baseline])
+    baselines = [
+        summary for summary in variant_summaries if summary.variant.is_baseline
+    ]
+    for method in names.QUANTIZED_METHODS:
+        quantized = sorted(
+            (
+                summary
+                for summary in variant_summaries
+                if summary.variant.quantization.method == method
+            ),
+            key=lambda summary: summary.memory_gib,
+        )
+        line = [*quantized, *baselines]
         axis.plot(
-            line["full_context_request_gib"],
-            line["accuracy"] * 100,
+            [summary.memory_gib for summary in line],
+            [accuracy(summary).value * 100 for summary in line],
             color=color,
             linewidth=1.1,
             linestyle=style.METHOD_STYLES[method].linestyle,
             zorder=2,
         )
         axis.scatter(
-            variants["full_context_request_gib"],
-            variants["accuracy"] * 100,
+            [summary.memory_gib for summary in quantized],
+            [accuracy(summary).value * 100 for summary in quantized],
             zorder=3,
             **style.METHOD_STYLES[method].scatter_style(color=color, size=14),
         )
     axis.scatter(
-        baseline["full_context_request_gib"],
-        baseline["accuracy"] * 100,
+        [summary.memory_gib for summary in baselines],
+        [accuracy(summary).value * 100 for summary in baselines],
         color=color,
         marker=_BASELINE_MARKER,
         s=55,
@@ -119,14 +133,14 @@ def _draw_model(axis: plt.Axes, *, rows: pd.DataFrame, color: str) -> None:
     )
 
 
-def _set_memory_axis(axis: plt.Axes, *, memory_gib: pd.Series) -> None:
+def _set_memory_axis(axis: plt.Axes, *, memory_gib: list[float]) -> None:
     """Put memory on a log scale fitted to the data, with a tick at each power of two inside it.
 
     Args:
         axis: The panel whose x axis is set.
         memory_gib: The memory of every variant drawn, in GiB.
     """
-    low, high = memory_gib.min() / 1.15, memory_gib.max() * 1.15
+    low, high = min(memory_gib) / 1.15, max(memory_gib) * 1.15
     ticks = [tick for tick in [1, 2, 4, 8, 16, 32, 64, 128] if low <= tick <= high]
     axis.set_xscale("log")
     axis.set_xlim(low, high)
